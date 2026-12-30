@@ -201,6 +201,9 @@ func New(opts Options) (*Service, error) {
 	s.artwork.allowLoopback = opts.AllowLoopbackHTTP
 	s.artwork.resourceClient = resourceClient
 	s.artwork.resourceValidator = resourceValidator
+	if provider, ok := opts.Host.(BuiltinArtworkProvider); ok {
+		s.artwork.builtinArtwork = provider
+	}
 	return s, nil
 }
 

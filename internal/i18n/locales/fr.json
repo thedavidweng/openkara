@@ -1058,7 +1058,7 @@
     },
     "apple": {
       "title": "Comptes Apple",
-      "description": "Connectez-vous avec un identifiant Apple pour lire l'audio complet réservé aux abonnés Apple Music.",
+      "description": "Connectez-vous avec un identifiant Apple pour lire l’audio Apple Music et accéder à votre bibliothèque musicale iCloud.",
       "empty": "Aucun compte Apple pour le moment.",
       "addAccount": "Ajouter un compte Apple",
       "signInTitle": "Se connecter avec un identifiant Apple",
@@ -1084,7 +1084,8 @@
       "errorInvalidCode": "Ce code de vérification n'a pas fonctionné. Réessayez.",
       "errorDeviceLimit": "Ce compte a atteint la limite d'appareils d'Apple. Supprimez un appareil dans les réglages de votre compte Apple.",
       "errorAccountExists": "Ce compte est déjà connecté.",
-      "errorSignIn": "Échec de la connexion. Vérifiez votre connexion et réessayez."
+      "errorSignIn": "Échec de la connexion. Vérifiez votre connexion et réessayez.",
+      "itunesSongCount": "{{count}} morceaux iTunes"
     }
   },
   "bootstrap": {
@@ -1338,7 +1339,8 @@
         "failed": "Certains titres n’ont pas été téléchargés",
         "failedHint": "Vérifiez votre connexion, puis téléchargez-les à nouveau.",
         "paused": "Connectez-vous à Internet pour lire à nouveau vos titres téléchargés."
-      }
+      },
+      "refresh": "Actualiser"
     }
   },
   "globalSearch": {

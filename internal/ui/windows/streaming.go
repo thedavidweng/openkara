@@ -215,6 +215,9 @@ func StreamingAccountMenu(store *appstate.Store, source *model.StreamingSource, 
 	}, uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, AriaLabel: tr(store, "catalog.streaming.accountMenu"), OnClick: func() {
 		if signedIn() {
 			open.Set(!open.Peek())
+		} else if source.SourceID == "itunes" && store.Services != nil && store.Services.Apple != nil {
+			store.SettingsTab.Set(appstate.SettingsTabOnlineSources)
+			store.SettingsOpen.Set(true)
 		} else if signIn != nil {
 			signIn.Begin(source.SourceID)
 		}

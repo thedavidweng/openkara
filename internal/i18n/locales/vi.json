@@ -1050,7 +1050,7 @@
     },
     "apple": {
       "title": "Tài khoản Apple",
-      "description": "Đăng nhập bằng Apple ID để phát âm thanh đầy đủ dành cho thành viên Apple Music.",
+      "description": "Đăng nhập bằng Apple ID để phát âm thanh Apple Music và truy cập Thư viện nhạc iCloud của bạn.",
       "empty": "Chưa có tài khoản Apple nào.",
       "addAccount": "Thêm tài khoản Apple",
       "signInTitle": "Đăng nhập bằng Apple ID",
@@ -1076,7 +1076,8 @@
       "errorInvalidCode": "Mã xác minh không hợp lệ. Thử lại.",
       "errorDeviceLimit": "Tài khoản này đã đạt giới hạn thiết bị của Apple. Hãy xóa một thiết bị trong cài đặt tài khoản Apple.",
       "errorAccountExists": "Tài khoản này đã đăng nhập.",
-      "errorSignIn": "Đăng nhập thất bại. Kiểm tra kết nối và thử lại."
+      "errorSignIn": "Đăng nhập thất bại. Kiểm tra kết nối và thử lại.",
+      "itunesSongCount": "{{count}} bài hát iTunes"
     }
   },
   "bootstrap": {
@@ -1328,7 +1329,8 @@
         "failed": "Một số bài hát chưa được tải xuống",
         "failedHint": "Kiểm tra kết nối rồi tải lại.",
         "paused": "Kết nối internet để phát lại các bài hát đã tải xuống."
-      }
+      },
+      "refresh": "Làm mới"
     }
   },
   "globalSearch": {

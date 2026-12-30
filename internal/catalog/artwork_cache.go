@@ -28,6 +28,10 @@ type artworkEntry struct {
 	Path     string
 }
 
+type BuiltinArtworkProvider interface {
+	LoadBuiltinArtwork(ctx context.Context, sourceID, rawURL string) ([]byte, string, bool, error)
+}
+
 type ArtworkCache struct {
 	mu                sync.Mutex
 	dir               string
@@ -35,6 +39,7 @@ type ArtworkCache struct {
 	client            *http.Client
 	resourceClient    ResourceClientProvider
 	resourceValidator ResourceRequestValidator
+	builtinArtwork    BuiltinArtworkProvider
 	entries           map[string]*artworkEntry
 	order             []string
 	allowLoopback     bool
@@ -133,6 +138,7 @@ func (c *ArtworkCache) Load(ctx context.Context, artworkURL string) ([]byte, str
 	var entryHeaders map[string]string
 	resourceClient := c.resourceClient
 	resourceValidator := c.resourceValidator
+	builtinArtwork := c.builtinArtwork
 	if entry != nil {
 		entrySourceID = entry.SourceID
 		entryPath = entry.Path
@@ -154,6 +160,21 @@ func (c *ArtworkCache) Load(ctx context.Context, artworkURL string) ([]byte, str
 			return data, entryMIME, nil
 		}
 		return data, http.DetectContentType(data), nil
+	}
+	if builtinArtwork != nil && len(entryHeaders) == 0 && entryURL != "" {
+		if data, mime, handled, err := builtinArtwork.LoadBuiltinArtwork(ctx, entrySourceID, entryURL); handled {
+			if err != nil {
+				return nil, "", err
+			}
+			if len(data) == 0 {
+				return nil, "", errors.New("builtin artwork returned empty image")
+			}
+			if mime == "" {
+				mime = http.DetectContentType(data)
+			}
+			c.writeCacheFile(entryPath, k, data, mime)
+			return data, mime, nil
+		}
 	}
 	client := c.client
 	if resourceClient != nil {
@@ -193,6 +214,11 @@ func (c *ArtworkCache) Load(ctx context.Context, artworkURL string) ([]byte, str
 	if mime == "" {
 		mime = http.DetectContentType(data)
 	}
+	c.writeCacheFile(entryPath, k, data, mime)
+	return data, mime, nil
+}
+
+func (c *ArtworkCache) writeCacheFile(entryPath, key string, data []byte, mime string) {
 	if tmp, tmpErr := os.CreateTemp(filepath.Dir(entryPath), ".artwork-*"); tmpErr == nil {
 		tmpPath := tmp.Name()
 		_, writeErr := tmp.Write(data)
@@ -206,9 +232,8 @@ func (c *ArtworkCache) Load(ctx context.Context, artworkURL string) ([]byte, str
 		}
 	}
 	c.mu.Lock()
-	if current := c.entries[k]; current != nil {
+	if current := c.entries[key]; current != nil {
 		current.MIME = mime
 	}
 	c.mu.Unlock()
-	return data, mime, nil
 }

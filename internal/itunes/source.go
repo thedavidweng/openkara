@@ -31,42 +31,81 @@ const (
 	credentialService = "openkara-itunes"
 	credentialAccount = "default"
 	localCacheTTL     = 15 * time.Second
+	daapCacheTTL      = 5 * time.Minute
 	pageLimit         = 100
 )
 
+type NativeToken struct {
+	Token       string
+	Region      string
+	AccountID   string
+	AccountName string
+}
+
+type NativeCloudTrack struct {
+	AccountID   string
+	AccountName string
+	Region      string
+	CloudID     uint32
+	UniversalID string
+	Title       string
+	Artist      string
+	Album       string
+	Year        uint16
+	DurationMS  uint32
+	FileSize    uint32
+	Format      string
+	BitRateKbps uint16
+	MatchStatus uint8
+	Available   uint8
+}
+
 type Options struct {
-	Config        *config.Manager
-	Credentials   credentials.Store
-	HTTPClient    *http.Client
-	AllowLoopback bool
-	WebBaseURL    string
-	APIBaseURL    string
-	AMPBaseURL    string
-	PlaybackURL   string
+	Config              *config.Manager
+	Credentials         credentials.Store
+	HTTPClient          *http.Client
+	AllowLoopback       bool
+	WebBaseURL          string
+	APIBaseURL          string
+	AMPBaseURL          string
+	PlaybackURL         string
+	SearchBaseURL       string
+	TokenProvider       func(ctx context.Context) (*NativeToken, error)
+	CloudTracksProvider func(ctx context.Context, forceRefresh bool) ([]NativeCloudTrack, error)
+	CloudTrackOpener    func(ctx context.Context, accountID string, cloudID uint32, format string) (nativemedia.Object, error)
 }
 
 // Source implements both sourcehost.BuiltinSource and nativemedia.Backend for
 // unencrypted local iTunes/Music.app libraries and optional unencrypted iCloud
 // Music Library assets.
 type Source struct {
-	cfg           *config.Manager
-	creds         credentials.Store
-	httpClient    *http.Client
-	allowLoopback bool
-	webBase       string
-	apiBase       string
-	ampBase       string
-	playbackURL   string
+	cfg                 *config.Manager
+	creds               credentials.Store
+	httpClient          *http.Client
+	allowLoopback       bool
+	webBase             string
+	apiBase             string
+	ampBase             string
+	playbackURL         string
+	searchBase          string
+	tokenProvider       func(ctx context.Context) (*NativeToken, error)
+	cloudTracksProvider func(ctx context.Context, forceRefresh bool) ([]NativeCloudTrack, error)
+	cloudTrackOpener    func(ctx context.Context, accountID string, cloudID uint32, format string) (nativemedia.Object, error)
 
-	mu          sync.Mutex
-	enabled     bool
-	local       *LocalLibrary
-	localLoaded time.Time
-	localIndex  map[string]LocalTrack
-	cloud       *cloudSession
-	challenges  map[string]time.Time
-	devToken    string
-	devTokenExp int64
+	mu            sync.Mutex
+	enabled       bool
+	local         *LocalLibrary
+	localLoaded   time.Time
+	localIndex    map[string]LocalTrack
+	daapTracks    []NativeCloudTrack
+	daapIndex     map[string]NativeCloudTrack
+	daapLoaded    time.Time
+	daapForceNext bool
+	artworkMiss   map[string]bool
+	cloud         *cloudSession
+	challenges    map[string]time.Time
+	devToken      string
+	devTokenExp   int64
 }
 
 func New(opts Options) *Source {
@@ -93,23 +132,33 @@ func New(opts Options) *Source {
 	if playbackURL == "" {
 		playbackURL = defaultPlaybackURL
 	}
+	searchBase := opts.SearchBaseURL
+	if searchBase == "" {
+		searchBase = defaultSearchBase
+	}
 	enabled := false
 	if opts.Config != nil {
 		c := opts.Config.Config()
 		enabled = c.EffectiveITunesSourceEnabled()
 	}
 	s := &Source{
-		cfg:           opts.Config,
-		creds:         opts.Credentials,
-		httpClient:    client,
-		allowLoopback: opts.AllowLoopback,
-		webBase:       webBase,
-		apiBase:       apiBase,
-		ampBase:       ampBase,
-		playbackURL:   playbackURL,
-		enabled:       enabled,
-		localIndex:    map[string]LocalTrack{},
-		challenges:    map[string]time.Time{},
+		cfg:                 opts.Config,
+		creds:               opts.Credentials,
+		httpClient:          client,
+		allowLoopback:       opts.AllowLoopback,
+		webBase:             webBase,
+		apiBase:             apiBase,
+		ampBase:             ampBase,
+		playbackURL:         playbackURL,
+		searchBase:          searchBase,
+		tokenProvider:       opts.TokenProvider,
+		cloudTracksProvider: opts.CloudTracksProvider,
+		cloudTrackOpener:    opts.CloudTrackOpener,
+		enabled:             enabled,
+		localIndex:          map[string]LocalTrack{},
+		daapIndex:           map[string]NativeCloudTrack{},
+		artworkMiss:         map[string]bool{},
+		challenges:          map[string]time.Time{},
 	}
 	s.restoreStoredCloudSession()
 	return s
@@ -170,14 +219,14 @@ func (s *Source) manifest() model.SourceManifest {
 		Authentication: map[string]any{
 			"flow":        "web",
 			"sign_in_url": s.webBase + "/",
-			"navigation_origins": []string{
+			"navigation_origins": []any{
 				"https://music.apple.com",
 				"https://authorize.music.apple.com",
 				"https://appleid.apple.com",
 				"https://account.apple.com",
 				"https://idmsa.apple.com",
 			},
-			"cookie_names": []string{"media-user-token"},
+			"cookie_names": []any{"media-user-token"},
 		},
 		RequiresAuthentication: []string{},
 		ResourceOrigins: []string{
@@ -236,34 +285,182 @@ func (s *Source) restoreStoredCloudSession() {
 	}
 }
 
-func (s *Source) currentCloudSession() *cloudSession {
+func (s *Source) currentCloudSession(ctx context.Context) *cloudSession {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.cloud == nil {
+	if s.cloud != nil {
+		cp := *s.cloud
+		s.mu.Unlock()
+		return &cp
+	}
+	provider := s.tokenProvider
+	s.mu.Unlock()
+
+	if provider == nil {
 		return nil
 	}
-	cp := *s.cloud
-	return &cp
+	tok, err := provider(ctx)
+	if err != nil || tok == nil || strings.TrimSpace(tok.Token) == "" {
+		return nil
+	}
+	storefront := strings.ToLower(strings.TrimSpace(tok.Region))
+	if len(storefront) != 2 {
+		storefront = "us"
+	}
+	name := strings.TrimSpace(tok.AccountName)
+	if name == "" {
+		name = "iCloud Music Library · " + strings.ToUpper(storefront)
+	}
+	return &cloudSession{
+		Token:       strings.TrimSpace(tok.Token),
+		Storefront:  storefront,
+		AccountID:   tok.AccountID,
+		DisplayName: name,
+	}
+}
+
+func (s *Source) Refresh(_ context.Context) error {
+	s.mu.Lock()
+	s.local = nil
+	s.localLoaded = time.Time{}
+	s.daapLoaded = time.Time{}
+	s.daapForceNext = true
+	s.artworkMiss = map[string]bool{}
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *Source) ensureNativeCloudTracks(ctx context.Context) []NativeCloudTrack {
+	s.mu.Lock()
+	provider := s.cloudTracksProvider
+	if provider == nil {
+		s.mu.Unlock()
+		return nil
+	}
+	force := s.daapForceNext
+	if !force && !s.daapLoaded.IsZero() && time.Since(s.daapLoaded) < daapCacheTTL {
+		out := s.daapTracks
+		s.mu.Unlock()
+		return out
+	}
+	s.mu.Unlock()
+
+	tracks, err := provider(ctx, force)
+	if err != nil {
+		return nil
+	}
+	idx := make(map[string]NativeCloudTrack, len(tracks))
+	for _, tr := range tracks {
+		idx[daapTrackKey(tr.AccountID, tr.CloudID)] = tr
+	}
+	s.mu.Lock()
+	s.daapTracks = tracks
+	s.daapIndex = idx
+	s.daapLoaded = time.Now()
+	s.daapForceNext = false
+	s.mu.Unlock()
+	return tracks
+}
+
+func daapTrackKey(accountID string, cloudID uint32) string {
+	return accountID + ":" + strconv.FormatUint(uint64(cloudID), 10)
+}
+
+func daapTrackToWire(tr NativeCloudTrack) map[string]any {
+	key := daapTrackKey(tr.AccountID, tr.CloudID)
+	artists := []string{}
+	if tr.Artist != "" {
+		artists = []string{tr.Artist}
+	}
+	var album any
+	if tr.Album != "" {
+		album = tr.Album
+	}
+	var duration any
+	if tr.DurationMS > 0 {
+		duration = uint64(tr.DurationMS)
+	}
+	identities := []map[string]any{
+		{"kind": "library", "value": strconv.FormatUint(uint64(tr.CloudID), 10), "account_id": tr.AccountID},
+	}
+	if tr.UniversalID != "" {
+		identities = append(identities, map[string]any{"kind": "upload", "value": tr.UniversalID, "account_id": tr.AccountID})
+	}
+	item := map[string]any{
+		"id":          "daap:" + key,
+		"account_id":  tr.AccountID,
+		"title":       tr.Title,
+		"artists":     artists,
+		"album":       album,
+		"duration_ms": duration,
+		"artwork":     daapArtworkResource(key),
+		"refusal":     nil,
+		"identities":  identities,
+		"extensions": map[string]any{
+			"org.openkara.itunes": map[string]any{
+				"origin":       "icloud_daap",
+				"cloud_id":     tr.CloudID,
+				"format":       tr.Format,
+				"match_status": tr.MatchStatus,
+			},
+		},
+	}
+	if tr.Year > 0 {
+		item["release_year"] = uint32(tr.Year)
+	}
+	return item
+}
+
+func paginateDAAP(tracks []NativeCloudTrack, offset int) ([]map[string]any, *string) {
+	if offset < 0 {
+		offset = 0
+	}
+	if offset >= len(tracks) {
+		return []map[string]any{}, nil
+	}
+	end := min(offset+pageLimit, len(tracks))
+	items := make([]map[string]any, 0, end-offset)
+	for _, tr := range tracks[offset:end] {
+		items = append(items, daapTrackToWire(tr))
+	}
+	var nextCursor *string
+	if end < len(tracks) {
+		c := "daap:" + strconv.Itoa(end)
+		nextCursor = &c
+	}
+	return items, nextCursor
 }
 
 func (s *Source) Session(ctx context.Context) (model.StreamingSession, error) {
 	if !s.isEnabled() {
 		return model.StreamingSession{SourceID: SourceID}, nil
 	}
-	cred := s.currentCloudSession()
-	if cred == nil || cred.Token == "" {
-		return model.StreamingSession{SourceID: SourceID}, nil
+	cred := s.currentCloudSession(ctx)
+	if cred != nil && cred.Token != "" {
+		name := cred.DisplayName
+		if name == "" {
+			name = "iCloud Music Library"
+		}
+		return model.StreamingSession{
+			SourceID:    SourceID,
+			SignedIn:    true,
+			AccountID:   cred.AccountID,
+			DisplayName: &name,
+		}, nil
 	}
-	name := cred.DisplayName
-	if name == "" {
-		name = "iCloud Music Library"
+	if tracks := s.ensureNativeCloudTracks(ctx); len(tracks) > 0 {
+		first := tracks[0]
+		name := first.AccountName
+		if name == "" {
+			name = "iCloud Music Library"
+		}
+		return model.StreamingSession{
+			SourceID:    SourceID,
+			SignedIn:    true,
+			AccountID:   first.AccountID,
+			DisplayName: &name,
+		}, nil
 	}
-	return model.StreamingSession{
-		SourceID:    SourceID,
-		SignedIn:    true,
-		AccountID:   cred.AccountID,
-		DisplayName: &name,
-	}, nil
+	return model.StreamingSession{SourceID: SourceID}, nil
 }
 
 func (s *Source) BeginSignIn(_ context.Context) (model.SignInChallenge, error) {
@@ -392,7 +589,7 @@ func localTrackToWire(tr LocalTrack) map[string]any {
 		"artists":     artists,
 		"album":       album,
 		"duration_ms": duration,
-		"artwork":     nil,
+		"artwork":     localArtworkResource(tr.ID),
 		"refusal":     nil,
 		"identities": []map[string]any{
 			{"kind": "library", "value": tr.ID},
@@ -597,7 +794,13 @@ func (s *Source) fetchCloudLibrarySongs(ctx context.Context, cred *cloudSession,
 }
 
 func (s *Source) handleBrowse(ctx context.Context, cursor string) (map[string]any, error) {
-	cred := s.currentCloudSession()
+	if strings.HasPrefix(cursor, "daap:") {
+		tracks := s.ensureNativeCloudTracks(ctx)
+		off, _ := strconv.Atoi(strings.TrimPrefix(cursor, "daap:"))
+		items, next := paginateDAAP(tracks, off)
+		return map[string]any{"items": items, "next_cursor": next}, nil
+	}
+	cred := s.currentCloudSession(ctx)
 	if strings.HasPrefix(cursor, "cloud:") {
 		if cred == nil {
 			return map[string]any{"items": []any{}, "next_cursor": nil}, nil
@@ -618,15 +821,24 @@ func (s *Source) handleBrowse(ctx context.Context, cursor string) (map[string]an
 		off, _ = strconv.Atoi(strings.TrimPrefix(cursor, "local:"))
 	}
 	items, next := paginateLocal(lib.Tracks, off)
-	if next == nil && cred != nil {
-		if len(items) == 0 {
-			cloudItems, cloudNext, cloudErr := s.fetchCloudLibrarySongs(ctx, cred, 0)
-			if cloudErr == nil {
-				return map[string]any{"items": cloudItems, "next_cursor": cloudNext}, nil
+	if next == nil {
+		if daapTracks := s.ensureNativeCloudTracks(ctx); len(daapTracks) > 0 {
+			if len(items) == 0 {
+				daapItems, daapNext := paginateDAAP(daapTracks, 0)
+				return map[string]any{"items": daapItems, "next_cursor": daapNext}, nil
 			}
-		} else {
-			c := "cloud:0"
+			c := "daap:0"
 			next = &c
+		} else if cred != nil {
+			if len(items) == 0 {
+				cloudItems, cloudNext, cloudErr := s.fetchCloudLibrarySongs(ctx, cred, 0)
+				if cloudErr == nil {
+					return map[string]any{"items": cloudItems, "next_cursor": cloudNext}, nil
+				}
+			} else {
+				c := "cloud:0"
+				next = &c
+			}
 		}
 	}
 	return map[string]any{"items": items, "next_cursor": next}, nil
@@ -651,7 +863,18 @@ func (s *Source) handleSearch(ctx context.Context, query, _ string) (map[string]
 			}
 		}
 	}
-	if cred := s.currentCloudSession(); cred != nil && len(items) < pageLimit {
+	if len(items) < pageLimit {
+		for _, tr := range s.ensureNativeCloudTracks(ctx) {
+			hay := strings.ToLower(tr.Title + "\n" + tr.Artist + "\n" + tr.Album)
+			if strings.Contains(hay, term) {
+				items = append(items, daapTrackToWire(tr))
+				if len(items) >= pageLimit {
+					break
+				}
+			}
+		}
+	}
+	if cred := s.currentCloudSession(ctx); cred != nil && len(items) < pageLimit {
 		q := url.Values{"term": {query}, "types": {"library-songs"}, "limit": {"25"}}
 		var resp struct {
 			Results struct {
@@ -682,22 +905,36 @@ func (s *Source) handlePlaylists(ctx context.Context, _ string) (map[string]any,
 			"id":          "local:all",
 			"name":        "Local iTunes Library",
 			"description": "Unencrypted local audio files",
-			"artwork":     nil,
+			"artwork":     localArtworkResource(lib.Tracks[0].ID),
 			"track_count": len(lib.Tracks),
 			"section":     "personal",
 		})
 	}
 	for _, pl := range lib.Playlists {
+		var plArt any
+		if len(pl.TrackIDs) > 0 {
+			plArt = localArtworkResource(pl.TrackIDs[0])
+		}
 		items = append(items, map[string]any{
 			"id":          "local:pl:" + pl.ID,
 			"name":        pl.Name,
 			"description": nil,
-			"artwork":     nil,
+			"artwork":     plArt,
 			"track_count": len(pl.TrackIDs),
 			"section":     "personal",
 		})
 	}
-	if cred := s.currentCloudSession(); cred != nil {
+	if daapTracks := s.ensureNativeCloudTracks(ctx); len(daapTracks) > 0 {
+		first := daapTracks[0]
+		items = append(items, map[string]any{
+			"id":          "icloud:daap",
+			"name":        "iCloud Music Library",
+			"description": "iTunes Match and iCloud Music Library",
+			"artwork":     daapArtworkResource(daapTrackKey(first.AccountID, first.CloudID)),
+			"track_count": len(daapTracks),
+			"section":     "personal",
+		})
+	} else if cred := s.currentCloudSession(ctx); cred != nil {
 		items = append(items, map[string]any{
 			"id":          "icloud:all",
 			"name":        "iCloud Music Library",
@@ -795,8 +1032,26 @@ func (s *Source) handlePlaylistTracks(ctx context.Context, playlistID, cursor st
 			"next_cursor": next,
 		}, nil
 	}
+	if playlistID == "icloud:daap" {
+		tracks := s.ensureNativeCloudTracks(ctx)
+		off := 0
+		if strings.HasPrefix(cursor, "daap:") {
+			off, _ = strconv.Atoi(strings.TrimPrefix(cursor, "daap:"))
+		}
+		items, next := paginateDAAP(tracks, off)
+		return map[string]any{
+			"playlist": map[string]any{
+				"id":          "icloud:daap",
+				"name":        "iCloud Music Library",
+				"track_count": len(tracks),
+				"section":     "personal",
+			},
+			"items":       items,
+			"next_cursor": next,
+		}, nil
+	}
 	if playlistID == "icloud:all" {
-		cred := s.currentCloudSession()
+		cred := s.currentCloudSession(ctx)
 		if cred == nil {
 			return nil, errors.New("itunes: sign in required")
 		}
@@ -815,7 +1070,7 @@ func (s *Source) handlePlaylistTracks(ctx context.Context, playlistID, cursor st
 		}, nil
 	}
 	if strings.HasPrefix(playlistID, "icloud:pl:") {
-		cred := s.currentCloudSession()
+		cred := s.currentCloudSession(ctx)
 		if cred == nil {
 			return nil, errors.New("itunes: sign in required")
 		}
@@ -876,6 +1131,19 @@ func (s *Source) handleTracksGet(ctx context.Context, ids []string) (map[string]
 			}
 			continue
 		}
+		if strings.HasPrefix(id, "daap:") {
+			key := strings.TrimPrefix(id, "daap:")
+			_ = s.ensureNativeCloudTracks(ctx)
+			s.mu.Lock()
+			tr, ok := s.daapIndex[key]
+			s.mu.Unlock()
+			if ok {
+				items = append(items, daapTrackToWire(tr))
+			} else {
+				missing = append(missing, id)
+			}
+			continue
+		}
 		if strings.HasPrefix(id, "cloud:") {
 			rest := strings.TrimPrefix(id, "cloud:")
 			if _, libID, ok := strings.Cut(rest, "-"); ok && libID != "" {
@@ -888,7 +1156,7 @@ func (s *Source) handleTracksGet(ctx context.Context, ids []string) (map[string]
 	}
 
 	if len(cloudIDs) > 0 {
-		cred := s.currentCloudSession()
+		cred := s.currentCloudSession(ctx)
 		if cred != nil {
 			q := url.Values{"ids": {strings.Join(cloudIDs, ",")}, "include": {"catalog"}}
 			var resp struct {
@@ -952,8 +1220,44 @@ func (s *Source) handleMediaResolve(ctx context.Context, trackID, purpose, quali
 		}
 		return map[string]any{"kind": "media", "media": media}, nil
 	}
+	if strings.HasPrefix(trackID, "daap:") {
+		key := strings.TrimPrefix(trackID, "daap:")
+		_ = s.ensureNativeCloudTracks(ctx)
+		s.mu.Lock()
+		tr, ok := s.daapIndex[key]
+		s.mu.Unlock()
+		if !ok {
+			return map[string]any{"kind": "refusal", "refusal": map[string]any{"reason": "unavailable", "message": "This iTunes cloud track is no longer available."}}, nil
+		}
+		ext := tr.Format
+		if ext == "" || ext == "mp4" || ext == "aac" {
+			ext = "m4a"
+		}
+		media := map[string]any{
+			"backend":        BackendName,
+			"ref":            "daap:" + key,
+			"account_id":     tr.AccountID,
+			"content_type":   "audio/mp4",
+			"file_extension": ext,
+			"codec":          "aac",
+		}
+		if ext == "mp3" {
+			media["content_type"] = "audio/mpeg"
+			media["codec"] = "mp3"
+		}
+		if tr.DurationMS > 0 {
+			media["duration_ms"] = uint64(tr.DurationMS)
+		}
+		if tr.FileSize > 0 {
+			media["size_bytes"] = uint64(tr.FileSize)
+		}
+		if quality != "" {
+			media["quality"] = quality
+		}
+		return map[string]any{"kind": "media", "media": media}, nil
+	}
 	if strings.HasPrefix(trackID, "cloud:") {
-		cred := s.currentCloudSession()
+		cred := s.currentCloudSession(ctx)
 		if cred == nil {
 			return map[string]any{"kind": "refusal", "refusal": map[string]any{"reason": "sign_in_required", "message": "Sign in to iCloud Music Library to play this track."}}, nil
 		}
@@ -995,7 +1299,7 @@ func (s *Source) handleLyricsGet(ctx context.Context, trackID, language string) 
 		return map[string]any{"lyrics": nil}, nil
 	}
 	if strings.HasPrefix(trackID, "cloud:") {
-		cred := s.currentCloudSession()
+		cred := s.currentCloudSession(ctx)
 		if cred == nil {
 			return map[string]any{"lyrics": nil}, nil
 		}
@@ -1118,6 +1422,21 @@ func (s *Source) Open(ctx context.Context, req nativemedia.OpenRequest) (nativem
 			DurationMS:    tr.DurationMS,
 			SizeBytes:     int64(tr.SizeBytes),
 		})
+	case strings.HasPrefix(req.Ref, "daap:"):
+		if s.cloudTrackOpener == nil {
+			return nil, nativemedia.Refuse(model.ImportRefusalSignInRequired, "Sign in with an Apple account in Settings to play iCloud Music Library tracks.")
+		}
+		key := strings.TrimPrefix(req.Ref, "daap:")
+		accountID, idStr, ok := strings.Cut(key, ":")
+		cloudID64, parseErr := strconv.ParseUint(idStr, 10, 32)
+		if !ok || accountID == "" || parseErr != nil || cloudID64 == 0 {
+			return nil, nativemedia.ErrInvalidRef
+		}
+		_ = s.ensureNativeCloudTracks(ctx)
+		s.mu.Lock()
+		tr := s.daapIndex[key]
+		s.mu.Unlock()
+		return s.cloudTrackOpener(ctx, accountID, uint32(cloudID64), tr.Format)
 	case strings.HasPrefix(req.Ref, "cloud:"):
 		libID := strings.TrimPrefix(req.Ref, "cloud:")
 		return s.openUnencryptedCloudAsset(ctx, libID, true, req.Quality)

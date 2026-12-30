@@ -29,6 +29,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/library"
 	"github.com/thedavidweng/openkara/internal/lyrics"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/nativemedia"
 	"github.com/thedavidweng/openkara/internal/phone"
 	"github.com/thedavidweng/openkara/internal/remote"
 	"github.com/thedavidweng/openkara/internal/romanize"
@@ -138,7 +139,12 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 
 	store := opts.Credentials
 	if store == nil {
-		store = credentials.NewSystemStore()
+		systemStore := credentials.NewSystemStore()
+		if runtime.GOOS != "js" && appDataDir != "" {
+			store = credentials.NewVaultStore(filepath.Join(appDataDir, "credentials.vault"), systemStore)
+		} else {
+			store = systemStore
+		}
 	}
 	var remoteOpts []remote.ServiceOption
 	if opts.RemoteProviderFactory != nil {
@@ -174,17 +180,6 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	if err != nil {
 		return fail(err)
 	}
-	itunesSrc := itunes.New(itunes.Options{
-		Config:        cfg,
-		Credentials:   store,
-		AllowLoopback: opts.AllowLoopbackHTTP,
-	})
-	if err := host.RegisterNativeMedia(itunesSrc); err != nil {
-		return fail(err)
-	}
-	if err := host.RegisterBuiltin(itunesSrc); err != nil {
-		return fail(err)
-	}
 	appleProvider, appleErr := apple.New(apple.Options{
 		StateDir:    filepath.Join(appDataDir, "apple"),
 		CacheDir:    filepath.Join(appDataDir, "apple-cache"),
@@ -198,6 +193,85 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 			return fail(err)
 		}
 		rt.apple = appleProvider
+	}
+	var itunesTokenProvider func(context.Context) (*itunes.NativeToken, error)
+	var itunesCloudTracksProvider func(context.Context, bool) ([]itunes.NativeCloudTrack, error)
+	var itunesCloudTrackOpener func(context.Context, string, uint32, string) (nativemedia.Object, error)
+	if appleProvider != nil {
+		itunesTokenProvider = func(ctx context.Context) (*itunes.NativeToken, error) {
+			if len(appleProvider.Accounts()) == 0 {
+				return nil, nil
+			}
+			tok, err := appleProvider.MediaUserToken(ctx, "")
+			if err != nil || tok.Token == "" {
+				return nil, err
+			}
+			return &itunes.NativeToken{
+				Token:       tok.Token,
+				Region:      tok.Region,
+				AccountID:   tok.AccountID,
+				AccountName: tok.AccountName,
+			}, nil
+		}
+		itunesCloudTracksProvider = func(ctx context.Context, forceRefresh bool) ([]itunes.NativeCloudTrack, error) {
+			accounts := appleProvider.Accounts()
+			if len(accounts) == 0 {
+				return nil, nil
+			}
+			ordered := make([]apple.Account, 0, len(accounts))
+			for _, a := range accounts {
+				if a.Default {
+					ordered = append(ordered, a)
+				}
+			}
+			for _, a := range accounts {
+				if !a.Default {
+					ordered = append(ordered, a)
+				}
+			}
+			var combined []itunes.NativeCloudTrack
+			for _, a := range ordered {
+				tracks, err := appleProvider.CloudLibraryTracks(ctx, a.ID, forceRefresh)
+				if err != nil || len(tracks) == 0 {
+					continue
+				}
+				for _, tr := range tracks {
+					combined = append(combined, itunes.NativeCloudTrack{
+						AccountID:   tr.AccountID,
+						AccountName: tr.AccountName,
+						Region:      tr.Region,
+						CloudID:     tr.CloudID,
+						UniversalID: tr.UniversalID,
+						Title:       tr.Title,
+						Artist:      tr.Artist,
+						Album:       tr.Album,
+						Year:        tr.Year,
+						DurationMS:  tr.DurationMS,
+						FileSize:    tr.FileSize,
+						Format:      tr.Format,
+						BitRateKbps: tr.BitRateKbps,
+						MatchStatus: tr.MatchStatus,
+						Available:   tr.Available,
+					})
+				}
+			}
+			return combined, nil
+		}
+		itunesCloudTrackOpener = appleProvider.OpenCloudTrack
+	}
+	itunesSrc := itunes.New(itunes.Options{
+		Config:              cfg,
+		Credentials:         store,
+		AllowLoopback:       opts.AllowLoopbackHTTP,
+		TokenProvider:       itunesTokenProvider,
+		CloudTracksProvider: itunesCloudTracksProvider,
+		CloudTrackOpener:    itunesCloudTrackOpener,
+	})
+	if err := host.RegisterNativeMedia(itunesSrc); err != nil {
+		return fail(err)
+	}
+	if err := host.RegisterBuiltin(itunesSrc); err != nil {
+		return fail(err)
 	}
 	if err := host.RemoveRetiredCredentials(); err != nil {
 		log.Printf("openkara: could not remove retired streaming source credentials: %v", err)

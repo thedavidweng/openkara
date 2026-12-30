@@ -11,7 +11,23 @@ import (
 	"github.com/thedavidweng/openkara/internal/nativemedia"
 )
 
-const nativeMediaCapabilityPrefix = "native_media:"
+const (
+	nativeMediaCapabilityPrefix = "native_media:"
+	BuiltinArtworkScheme        = "builtin-artwork"
+)
+
+// BuiltinArtworkLoader is an optional interface implemented by host-native
+// BuiltinSource implementations that can supply local or derived artwork bytes
+// for builtin-artwork://<sourceID>/... URLs without exposing a loopback server.
+type BuiltinArtworkLoader interface {
+	LoadArtwork(ctx context.Context, rawURL string) (data []byte, mime string, err error)
+}
+
+// BuiltinRefresher is an optional interface for host-native built-in sources
+// that cache local or cloud library state and support explicit user refresh.
+type BuiltinRefresher interface {
+	Refresh(ctx context.Context) error
+}
 
 var coreCapabilities = map[string]bool{
 	"search":          true,
@@ -64,6 +80,43 @@ func (h *Host) builtinFor(sourceID string) BuiltinSource {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	return h.builtins[sourceID]
+}
+
+func (h *Host) allowsBuiltinArtwork(sourceID, rawURL string, headers map[string]string) bool {
+	if len(headers) > 0 || !strings.HasPrefix(rawURL, BuiltinArtworkScheme+"://"+sourceID+"/") {
+		return false
+	}
+	builtin := h.builtinFor(sourceID)
+	if builtin == nil {
+		return false
+	}
+	_, ok := builtin.(BuiltinArtworkLoader)
+	return ok
+}
+
+func (h *Host) LoadBuiltinArtwork(ctx context.Context, sourceID, rawURL string) ([]byte, string, bool, error) {
+	if !strings.HasPrefix(rawURL, BuiltinArtworkScheme+"://"+sourceID+"/") {
+		return nil, "", false, nil
+	}
+	builtin := h.builtinFor(sourceID)
+	if builtin == nil {
+		return nil, "", false, nil
+	}
+	loader, ok := builtin.(BuiltinArtworkLoader)
+	if !ok {
+		return nil, "", false, nil
+	}
+	data, mime, err := loader.LoadArtwork(ctx, rawURL)
+	return data, mime, true, err
+}
+
+func (h *Host) RefreshSource(ctx context.Context, sourceID string) error {
+	if builtin := h.builtinFor(sourceID); builtin != nil {
+		if refresher, ok := builtin.(BuiltinRefresher); ok {
+			return refresher.Refresh(ctx)
+		}
+	}
+	return nil
 }
 
 func (h *Host) NativeMedia() *nativemedia.Registry {

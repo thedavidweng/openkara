@@ -203,7 +203,8 @@
         "failed": "Some songs weren't downloaded",
         "failedHint": "Check your connection, then download them again.",
         "paused": "Connect to the internet to play your downloaded songs again."
-      }
+      },
+      "refresh": "Refresh"
     }
   },
   "globalSearch": {
@@ -1281,7 +1282,7 @@
     },
     "apple": {
       "title": "Apple Accounts",
-      "description": "Sign in with an Apple ID to play full Apple Music member audio.",
+      "description": "Sign in with an Apple ID to play Apple Music audio and access your iCloud Music Library.",
       "empty": "No Apple accounts yet.",
       "addAccount": "Add Apple Account",
       "signInTitle": "Sign in with Apple ID",
@@ -1307,7 +1308,8 @@
       "errorInvalidCode": "That verification code did not work. Try again.",
       "errorDeviceLimit": "This account reached Apple's device limit. Remove a device in your Apple account settings.",
       "errorAccountExists": "This account is already signed in.",
-      "errorSignIn": "Sign-in failed. Check your connection and try again."
+      "errorSignIn": "Sign-in failed. Check your connection and try again.",
+      "itunesSongCount": "{{count}} iTunes songs"
     }
   },
   "bootstrap": {

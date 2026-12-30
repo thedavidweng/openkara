@@ -36,12 +36,16 @@ func defaultMediaDirs() []string {
 	}
 }
 
-// loadLocalLibrary reads an explicit XML/directory path first, then standard
-// iTunes/Music XML exports, then a live macOS Music.app snapshot when running,
-// and finally falls back to scanning the standard local Music media folders.
+// loadLocalLibrary reads an explicit XML/directory path first, then Apple's
+// native iTunesLibrary.framework when bundled with NSAppleMusicUsageDescription,
+// then standard iTunes/Music XML exports, then a live macOS Music.app snapshot
+// when running, and finally scans the standard local Music media folders.
 func loadLocalLibrary(ctx context.Context, customPath string) (*LocalLibrary, error) {
 	if strings.TrimSpace(customPath) != "" {
 		return loadLocalCustomPath(customPath)
+	}
+	if lib, ok := loadMacOSITLibrary(); ok && lib != nil && len(lib.Tracks) > 0 {
+		return lib, nil
 	}
 	if lib, ok, err := loadLocalLibraryXML(""); ok || err != nil {
 		return lib, err

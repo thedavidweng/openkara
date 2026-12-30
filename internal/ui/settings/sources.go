@@ -77,18 +77,11 @@ func onlineSourcesPage(store *appstate.Store, theme uikit.Theme) {
 				store.Run(tr(store, "settings.onlineSources.youtube"), func(ctx context.Context) error { return store.Services.Catalog.SetYouTubeEnabled(ctx, value) })
 			}
 		})
+	})
 
-		iTunes := cfgSig(store, false, func(c *config.AppConfig) bool { return c.EffectiveITunesSourceEnabled() })
-		settingRow(store, "settings.onlineSources.itunes", "settings.onlineSources.itunesDescription", func() {
-			switchControl(store, tr(store, "settings.onlineSources.itunes"), iTunes)
-		})
-		watchChanges(iTunes.Get, func(value, _ bool) {
-			persistConfig(store, tr(store, "settings.onlineSources.itunes"), func(c *config.AppConfig) { c.ITunesSourceEnabled = &value })
-			if store.Services != nil && store.Services.SourceHost != nil {
-				store.SetSourceEnabled("itunes", value)
-			}
-		})
+	appleAccounts(store, theme)
 
+	section(store, "", func() {
 		reportActivity := cfgSig(store, true, func(c *config.AppConfig) bool { return c.EffectiveReportPlaybackActivity() })
 		settingRow(store, "settings.onlineSources.reportPlaybackActivity", "settings.onlineSources.reportPlaybackActivityDescription", func() {
 			switchControl(store, tr(store, "settings.onlineSources.reportPlaybackActivity"), reportActivity)
@@ -97,8 +90,6 @@ func onlineSourcesPage(store *appstate.Store, theme uikit.Theme) {
 			persistConfig(store, tr(store, "settings.onlineSources.reportPlaybackActivity"), func(c *config.AppConfig) { c.ReportPlaybackActivity = &value })
 		})
 	})
-
-	appleAccounts(store, theme)
 
 	initialTab := 0
 	if store.PendingRegistryURL.Peek() != "" || store.PendingInvalidRegistryLink.Peek() != "" {

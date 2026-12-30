@@ -5,6 +5,7 @@ package itunes
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -12,6 +13,12 @@ import (
 	"strings"
 
 	"github.com/dhowden/tag"
+	mygoaudio "github.com/egoist/mygo/audio"
+	_ "github.com/egoist/mygo/audio/aac"
+	_ "github.com/egoist/mygo/audio/flac"
+	_ "github.com/egoist/mygo/audio/mp3"
+	_ "github.com/egoist/mygo/audio/mp4"
+	_ "github.com/egoist/mygo/audio/vorbis"
 )
 
 const maxScannedLocalTracks = 25000
@@ -74,6 +81,15 @@ func scanLocalMediaDir(root string) (*LocalLibrary, error) {
 					tr.Lyrics = lyr
 				}
 			}
+			if _, seekErr := f.Seek(0, io.SeekStart); seekErr == nil {
+				if dec, _, decErr := mygoaudio.NewDecoder(f); decErr == nil {
+					if sr := dec.SampleRate(); sr > 0 {
+						if length := dec.Len(); length > 0 {
+							tr.DurationMS = uint64(length) * 1000 / uint64(sr)
+						}
+					}
+				}
+			}
 			_ = f.Close()
 		}
 		// Infer artist/album from standard iTunes Artist/Album/Track layout when tags are empty.
@@ -125,4 +141,24 @@ func readEmbeddedTagLyrics(filePath string) string {
 		return ""
 	}
 	return strings.TrimSpace(meta.Lyrics())
+}
+
+func readEmbeddedCoverArt(filePath string) ([]byte, string) {
+	if filePath == "" {
+		return nil, ""
+	}
+	f, err := os.Open(filePath)
+	if err != nil {
+		return nil, ""
+	}
+	defer f.Close()
+	meta, err := tag.ReadFrom(f)
+	if err != nil || meta == nil {
+		return nil, ""
+	}
+	pic := meta.Picture()
+	if pic == nil || len(pic.Data) == 0 {
+		return nil, ""
+	}
+	return pic.Data, pic.MIMEType
 }

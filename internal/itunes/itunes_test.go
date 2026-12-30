@@ -329,3 +329,212 @@ func TestLocalMediaFolderScanWorksWithoutXMLOrSignIn(t *testing.T) {
 		t.Fatalf("unexpected scanned metadata: %+v", got)
 	}
 }
+
+func TestVerifyAppleTokenPreservesBase64PlusSign(t *testing.T) {
+	const rawPlusToken = "AoTest+Token/With+PlusSigns=="
+	var received string
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			fmt.Fprint(w, `<script src="/assets/index-test123.js"></script>`)
+		case "/assets/index-test123.js":
+			fmt.Fprintf(w, `const tok = %q;`, makeFakeDevJWT())
+		case "/v1/me/storefront":
+			received = r.Header.Get("Media-User-Token")
+			if received != rawPlusToken {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			fmt.Fprint(w, `{"data":[{"id":"us","attributes":{"defaultLanguageTag":"en-US"}}]}`)
+		case "/v1/me/social-profile":
+			fmt.Fprint(w, `{"data":[]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	src := New(Options{
+		Credentials:   credentials.NewMemoryStore(),
+		HTTPClient:    srv.Client(),
+		AllowLoopback: true,
+		WebBaseURL:    srv.URL,
+		APIBaseURL:    srv.URL,
+		AMPBaseURL:    srv.URL,
+	})
+	sess, err := src.verifyAppleToken(context.Background(), rawPlusToken)
+	if err != nil {
+		t.Fatalf("verifyAppleToken failed with base64 '+' token: %v (received %q)", err, received)
+	}
+	if sess.Token != rawPlusToken || sess.Storefront != "us" {
+		t.Fatalf("unexpected session: %+v", sess)
+	}
+}
+
+func TestLocalArtworkFallsBackToITunesSearchForInstrumental(t *testing.T) {
+	mediaRoot := t.TempDir()
+	albumDir := filepath.Join(mediaRoot, "Michael Jackson", "Thriller")
+	if err := os.MkdirAll(albumDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(albumDir, "Thriller (instrumental).m4a"), []byte("not-a-tag"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var searchTerm string
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/search":
+			searchTerm = r.URL.Query().Get("term")
+			fmt.Fprintf(w, `{"results":[{"trackName":"Thriller","artistName":"Michael Jackson","artworkUrl100":"%s/cover/100x100bb.jpg"}]}`, srv.URL)
+		case "/cover/600x600bb.jpg":
+			w.Header().Set("Content-Type", "image/jpeg")
+			_, _ = w.Write([]byte("fake-jpeg-bytes"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	cfg, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	enabled := true
+	_ = cfg.Update(func(c *config.AppConfig) {
+		c.ITunesSourceEnabled = &enabled
+		c.ITunesLibraryPath = &mediaRoot
+	})
+
+	src := New(Options{
+		Config:        cfg,
+		Credentials:   credentials.NewMemoryStore(),
+		HTTPClient:    srv.Client(),
+		AllowLoopback: true,
+		SearchBaseURL: srv.URL,
+	})
+	var browse struct {
+		Items []struct {
+			ID      string `json:"id"`
+			Artwork *struct {
+				URL string `json:"url"`
+			} `json:"artwork"`
+		} `json:"items"`
+	}
+	if err := src.Call(context.Background(), "liked_tracks", map[string]any{}, &browse); err != nil {
+		t.Fatal(err)
+	}
+	if len(browse.Items) != 1 || browse.Items[0].Artwork == nil {
+		t.Fatalf("expected artwork descriptor, got %+v", browse.Items)
+	}
+	data, mime, err := src.LoadArtwork(context.Background(), browse.Items[0].Artwork.URL)
+	if err != nil {
+		t.Fatalf("LoadArtwork: %v", err)
+	}
+	if string(data) != "fake-jpeg-bytes" || mime != "image/jpeg" {
+		t.Fatalf("got (%q, %q)", data, mime)
+	}
+	if searchTerm != "Michael Jackson Thriller" {
+		t.Fatalf("expected stripped instrumental search term, got %q", searchTerm)
+	}
+}
+
+func TestNativeCloudTracksWorkWithoutAppleMusicSubscription(t *testing.T) {
+	cfg, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	enabled := true
+	emptyDir := t.TempDir()
+	_ = cfg.Update(func(c *config.AppConfig) {
+		c.ITunesSourceEnabled = &enabled
+		c.ITunesLibraryPath = &emptyDir
+	})
+
+	calls := 0
+	src := New(Options{
+		Config:      cfg,
+		Credentials: credentials.NewMemoryStore(),
+		CloudTracksProvider: func(_ context.Context, forceRefresh bool) ([]NativeCloudTrack, error) {
+			calls++
+			return []NativeCloudTrack{
+				{
+					AccountID:   "acct-tr",
+					AccountName: "user@example.com",
+					Region:      "tr",
+					CloudID:     12345,
+					Title:       "Purchased Song",
+					Artist:      "Test Artist",
+					Album:       "Test Album",
+					Year:        2024,
+					DurationMS:  200000,
+					Format:      "m4a",
+				},
+			}, nil
+		},
+		CloudTrackOpener: func(_ context.Context, accountID string, cloudID uint32, format string) (nativemedia.Object, error) {
+			if accountID != "acct-tr" || cloudID != 12345 || format != "m4a" {
+				return nil, errors.New("unexpected opener args")
+			}
+			return nativemedia.NewProgressiveReader(context.Background(), nativemedia.ProgressiveOptions{
+				Meta: nativemedia.Meta{ContentType: "audio/mp4", FileExtension: "m4a", SizeBytes: 4},
+			}, func(_ context.Context, write func([]byte) error) error {
+				return write([]byte("M4A!"))
+			})
+		},
+	})
+
+	sess, err := src.Session(context.Background())
+	if err != nil || !sess.SignedIn || sess.AccountID != "acct-tr" {
+		t.Fatalf("expected signed-in session from native cloud library, got (%+v, %v)", sess, err)
+	}
+
+	var pls struct {
+		Items []struct {
+			ID         string `json:"id"`
+			TrackCount int    `json:"track_count"`
+		} `json:"items"`
+	}
+	if err := src.Call(context.Background(), "playlists", map[string]any{}, &pls); err != nil {
+		t.Fatal(err)
+	}
+	if len(pls.Items) != 1 || pls.Items[0].ID != "icloud:daap" || pls.Items[0].TrackCount != 1 {
+		t.Fatalf("unexpected playlists: %+v", pls.Items)
+	}
+
+	var resolved struct {
+		Kind  string `json:"kind"`
+		Media struct {
+			Backend string `json:"backend"`
+			Ref     string `json:"ref"`
+		} `json:"media"`
+	}
+	if err := src.Call(context.Background(), "media.resolve", map[string]any{"track_id": "daap:acct-tr:12345", "purpose": "preview"}, &resolved); err != nil {
+		t.Fatal(err)
+	}
+	if resolved.Kind != "media" || resolved.Media.Backend != BackendName || resolved.Media.Ref != "daap:acct-tr:12345" {
+		t.Fatalf("unexpected resolve: %+v", resolved)
+	}
+
+	obj, err := src.Open(context.Background(), nativemedia.OpenRequest{SourceID: SourceID, Backend: BackendName, Ref: resolved.Media.Ref, Purpose: "preview"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer obj.Close()
+	data, err := io.ReadAll(obj)
+	if err != nil || string(data) != "M4A!" {
+		t.Fatalf("got (%q, %v)", data, err)
+	}
+
+	if err := src.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := src.Session(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if calls < 2 {
+		t.Fatalf("expected Refresh to force reload, provider calls = %d", calls)
+	}
+}

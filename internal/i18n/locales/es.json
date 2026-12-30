@@ -1058,7 +1058,7 @@
     },
     "apple": {
       "title": "Cuentas de Apple",
-      "description": "Inicia sesión con un Apple ID para reproducir el audio completo para suscriptores de Apple Music.",
+      "description": "Inicia sesión con un Apple ID para reproducir audio de Apple Music y acceder a tu biblioteca musical de iCloud.",
       "empty": "Aún no hay cuentas de Apple.",
       "addAccount": "Añadir cuenta de Apple",
       "signInTitle": "Iniciar sesión con Apple ID",
@@ -1084,7 +1084,8 @@
       "errorInvalidCode": "Ese código de verificación no funcionó. Inténtalo de nuevo.",
       "errorDeviceLimit": "Esta cuenta alcanzó el límite de dispositivos de Apple. Elimina un dispositivo en los ajustes de tu cuenta de Apple.",
       "errorAccountExists": "Esta cuenta ya ha iniciado sesión.",
-      "errorSignIn": "Error al iniciar sesión. Comprueba tu conexión e inténtalo de nuevo."
+      "errorSignIn": "Error al iniciar sesión. Comprueba tu conexión e inténtalo de nuevo.",
+      "itunesSongCount": "{{count}} canciones de iTunes"
     }
   },
   "bootstrap": {
@@ -1338,7 +1339,8 @@
         "failed": "Algunas canciones no se descargaron",
         "failedHint": "Comprueba la conexión y vuelve a descargarlas.",
         "paused": "Conéctate a internet para volver a reproducir tus canciones descargadas."
-      }
+      },
+      "refresh": "Actualizar"
     }
   },
   "globalSearch": {

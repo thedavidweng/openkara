@@ -1050,7 +1050,7 @@
     },
     "apple": {
       "title": "Akun Apple",
-      "description": "Masuk dengan Apple ID untuk memutar audio lengkap anggota Apple Music.",
+      "description": "Masuk dengan Apple ID untuk memutar audio Apple Music dan mengakses Perpustakaan Musik iCloud Anda.",
       "empty": "Belum ada akun Apple.",
       "addAccount": "Tambah Akun Apple",
       "signInTitle": "Masuk dengan Apple ID",
@@ -1076,7 +1076,8 @@
       "errorInvalidCode": "Kode verifikasi tidak valid. Coba lagi.",
       "errorDeviceLimit": "Akun ini mencapai batas perangkat Apple. Hapus perangkat di pengaturan akun Apple Anda.",
       "errorAccountExists": "Akun ini sudah masuk.",
-      "errorSignIn": "Gagal masuk. Periksa koneksi Anda dan coba lagi."
+      "errorSignIn": "Gagal masuk. Periksa koneksi Anda dan coba lagi.",
+      "itunesSongCount": "{{count}} lagu iTunes"
     }
   },
   "bootstrap": {
@@ -1328,7 +1329,8 @@
         "failed": "Beberapa lagu tidak terunduh",
         "failedHint": "Periksa koneksi Anda, lalu unduh lagi.",
         "paused": "Sambungkan ke internet untuk memutar lagi lagu yang diunduh."
-      }
+      },
+      "refresh": "Muat ulang"
     }
   },
   "globalSearch": {

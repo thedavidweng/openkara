@@ -54,3 +54,23 @@ type MediaToken struct {
 	AccountID   string `json:"account_id"`
 	AccountName string `json:"account_name"`
 }
+
+// CloudTrack is one song from an account's iTunes / iCloud Music Library
+// (MZDaap), available even when the account has no Apple Music subscription.
+type CloudTrack struct {
+	AccountID   string `json:"account_id"`
+	AccountName string `json:"account_name"`
+	Region      string `json:"region"`
+	CloudID     uint32 `json:"cloud_id"`
+	UniversalID string `json:"universal_id,omitempty"`
+	Title       string `json:"title"`
+	Artist      string `json:"artist"`
+	Album       string `json:"album"`
+	Year        uint16 `json:"year,omitempty"`
+	DurationMS  uint32 `json:"duration_ms,omitempty"`
+	FileSize    uint32 `json:"file_size,omitempty"`
+	Format      string `json:"format,omitempty"`
+	BitRateKbps uint16 `json:"bitrate_kbps,omitempty"`
+	MatchStatus uint8  `json:"match_status,omitempty"`
+	Available   uint8  `json:"available,omitempty"`
+}

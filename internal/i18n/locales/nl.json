@@ -1054,7 +1054,7 @@
     },
     "apple": {
       "title": "Apple-accounts",
-      "description": "Log in met een Apple-ID om de volledige Apple Music-ledenaudio af te spelen.",
+      "description": "Log in met een Apple-ID om Apple Music-audio af te spelen en toegang te krijgen tot je iCloud-muziekbibliotheek.",
       "empty": "Nog geen Apple-accounts.",
       "addAccount": "Apple-account toevoegen",
       "signInTitle": "Inloggen met Apple-ID",
@@ -1080,7 +1080,8 @@
       "errorInvalidCode": "Die verificatiecode werkte niet. Probeer opnieuw.",
       "errorDeviceLimit": "Dit account heeft de Apple-apparaatlimiet bereikt. Verwijder een apparaat in je Apple-accountinstellingen.",
       "errorAccountExists": "Dit account is al ingelogd.",
-      "errorSignIn": "Inloggen mislukt. Controleer je verbinding en probeer opnieuw."
+      "errorSignIn": "Inloggen mislukt. Controleer je verbinding en probeer opnieuw.",
+      "itunesSongCount": "{{count}} iTunes-nummers"
     }
   },
   "bootstrap": {
@@ -1333,7 +1334,8 @@
         "failed": "Sommige nummers zijn niet gedownload",
         "failedHint": "Controleer je verbinding en download ze opnieuw.",
         "paused": "Maak verbinding met internet om je gedownloade nummers weer af te spelen."
-      }
+      },
+      "refresh": "Vernieuwen"
     }
   },
   "globalSearch": {

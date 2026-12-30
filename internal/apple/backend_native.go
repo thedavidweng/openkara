@@ -106,6 +106,10 @@ func refuseResolution(err error) error {
 	case d.Code == "unsupported":
 		return nativemedia.Refuse(model.ImportRefusalUnsupportedCodec, "OpenKara cannot decode this song's audio format yet.")
 	}
+	lower := strings.ToLower(err.Error())
+	if strings.Contains(lower, "no active subscription") || strings.Contains(lower, "failuretype=3063") {
+		return nativemedia.Refuse(model.ImportRefusalEntitlementUnavailable, "This Apple account has no active Apple Music subscription.")
+	}
 	return err
 }
 

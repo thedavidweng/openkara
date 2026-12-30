@@ -55,3 +55,24 @@ func TestSignInPollingClosesThePromptOnFinalFailure(t *testing.T) {
 		t.Fatalf("polls = %d", poller.polls)
 	}
 }
+
+func TestParseWebAuthSpecAcceptsStringSlices(t *testing.T) {
+	source := &model.StreamingSource{
+		SourceID: "itunes",
+		Manifest: &model.SourceManifest{
+			Authentication: map[string]any{
+				"flow":               "web",
+				"sign_in_url":        "https://music.apple.com/",
+				"navigation_origins": []string{"https://music.apple.com", "https://idmsa.apple.com"},
+				"cookie_names":       []string{"media-user-token"},
+			},
+		},
+	}
+	spec, err := parseWebAuthSpec(source, model.SignInChallenge{SourceID: "itunes", Content: "https://music.apple.com/"})
+	if err != nil {
+		t.Fatalf("parseWebAuthSpec: %v", err)
+	}
+	if len(spec.origins) != 2 || len(spec.cookieGroups) != 1 || spec.cookieGroups[0][0] != "media-user-token" {
+		t.Fatalf("unexpected spec: %+v", spec)
+	}
+}

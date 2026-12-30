@@ -41,6 +41,12 @@ func (p *Provider) SubscriptionStatus(context.Context, string) (Subscription, er
 func (p *Provider) MediaUserToken(context.Context, string) (MediaToken, error) {
 	return MediaToken{}, ErrUnsupported
 }
+func (p *Provider) CloudLibraryTracks(context.Context, string, bool) ([]CloudTrack, error) {
+	return nil, ErrUnsupported
+}
+func (p *Provider) OpenCloudTrack(context.Context, string, uint32, string) (nativemedia.Object, error) {
+	return nil, ErrUnsupported
+}
 func (p *Provider) Open(context.Context, nativemedia.OpenRequest) (nativemedia.Object, error) {
 	return nil, ErrUnsupported
 }

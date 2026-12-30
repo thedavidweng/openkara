@@ -1050,7 +1050,7 @@
     },
     "apple": {
       "title": "Apple 帳號",
-      "description": "使用 Apple ID 登入以播放完整的 Apple Music 會員音訊。",
+      "description": "使用 Apple ID 登入以播放 Apple Music 音訊並存取 iCloud 音樂資料庫。",
       "empty": "尚無 Apple 帳號。",
       "addAccount": "加入 Apple 帳號",
       "signInTitle": "使用 Apple ID 登入",
@@ -1076,7 +1076,8 @@
       "errorInvalidCode": "驗證碼無效，請重試。",
       "errorDeviceLimit": "該帳號已達到 Apple 的裝置數量上限，請在 Apple 帳號設定中移除一台裝置。",
       "errorAccountExists": "該帳號已登入。",
-      "errorSignIn": "登入失敗。請檢查網路後重試。"
+      "errorSignIn": "登入失敗。請檢查網路後重試。",
+      "itunesSongCount": "{{count}} 首 iTunes 歌曲"
     }
   },
   "bootstrap": {
@@ -1328,7 +1329,8 @@
         "failed": "部分歌曲未能下載",
         "failedHint": "請檢查網路連線，然後重新下載。",
         "paused": "連上網路後即可繼續播放已下載的歌曲。"
-      }
+      },
+      "refresh": "重新整理"
     }
   },
   "globalSearch": {

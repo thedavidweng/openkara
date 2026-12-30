@@ -186,6 +186,20 @@ func (b *sourceBrowser) view(signIn *SignInManager) {
 	if len(b.tabs) != 0 {
 		ui.Watch(b.tab.Get, func(i, _ int) { b.openTab(i) })
 	}
+	sessionSigFor := func(sessions map[string]model.StreamingSession) string {
+		s := sessions[b.source.SourceID]
+		if !s.SignedIn {
+			return "out"
+		}
+		return "in:" + s.AccountID
+	}
+	initialSession := sessionSigFor(b.store.StreamingSessions.Peek())
+	ui.Watch(func() string { return sessionSigFor(b.store.StreamingSessions.Get()) }, func(next, _ string) {
+		if next != initialSession {
+			initialSession = next
+			b.reloadPages()
+		}
+	})
 	if b.allows("offline") {
 		b.watchOffline()
 	}
@@ -245,8 +259,50 @@ func (b *sourceBrowser) header(signIn *SignInManager, searchable bool) {
 			field.OnSubmit(func() { b.search(b.query.Peek()) })
 			b.searchWhileTyping()
 		}
+		uikit.IconBtn(b.theme, uikit.IconRefresh, b.tr("refresh"), b.refresh).Tooltip(b.tr("refresh"))
 		StreamingAccountMenu(b.store, b.source, signIn)
 	}).Style(style.Width(style.Fill), style.Align(style.Center), style.NoShrink(true))
+}
+
+func (b *sourceBrowser) refresh() {
+	if b.store.Services != nil && b.store.Services.SourceHost != nil {
+		sourceID := b.source.SourceID
+		b.store.Run(b.tr("refresh"), func(ctx context.Context) error {
+			err := b.store.Services.SourceHost.RefreshSource(ctx, sourceID)
+			b.store.RefreshStreaming()
+			b.store.Post(func() { b.reloadPages() })
+			return err
+		})
+		return
+	}
+	b.reloadPages()
+}
+
+func (b *sourceBrowser) reloadPages() {
+	b.roots = map[string]*sourcePage{}
+	pages := b.pages.Peek()
+	if len(pages) == 0 {
+		if len(b.tabs) > 0 {
+			b.openTab(b.tab.Peek())
+		}
+		return
+	}
+	top := pages[len(pages)-1]
+	fresh := newSourcePage(top.operation)
+	fresh.query = top.query
+	fresh.local = top.local
+	fresh.playlist = top.playlist
+	fresh.track = top.track
+	fresh.section = top.section
+	if len(pages) == 1 {
+		b.roots[fresh.operation] = fresh
+		b.show([]*sourcePage{fresh})
+	} else {
+		next := slices.Clone(pages)
+		next[len(next)-1] = fresh
+		b.show(next)
+	}
+	b.load(fresh)
 }
 
 func (b *sourceBrowser) searchWhileTyping() {

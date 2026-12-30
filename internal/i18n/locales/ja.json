@@ -1050,7 +1050,7 @@
     },
     "apple": {
       "title": "Apple アカウント",
-      "description": "Apple ID でサインインすると、Apple Music の会員向けフル音声を再生できます。",
+      "description": "Apple ID でサインインすると、Apple Music の音声再生と iCloud ミュージックライブラリへのアクセスができます。",
       "empty": "Apple アカウントはまだありません。",
       "addAccount": "Apple アカウントを追加",
       "signInTitle": "Apple ID でサインイン",
@@ -1076,7 +1076,8 @@
       "errorInvalidCode": "確認コードが正しくありません。もう一度お試しください。",
       "errorDeviceLimit": "このアカウントは Apple のデバイス数上限に達しています。Apple アカウント設定でデバイスを削除してください。",
       "errorAccountExists": "このアカウントはすでにサインインしています。",
-      "errorSignIn": "サインインに失敗しました。接続を確認してもう一度お試しください。"
+      "errorSignIn": "サインインに失敗しました。接続を確認してもう一度お試しください。",
+      "itunesSongCount": "iTunes {{count}}曲"
     }
   },
   "bootstrap": {
@@ -1328,7 +1329,8 @@
         "failed": "一部の曲をダウンロードできませんでした",
         "failedHint": "接続を確認してから、もう一度ダウンロードしてください。",
         "paused": "ダウンロードした曲を再生するには、インターネットに接続してください。"
-      }
+      },
+      "refresh": "更新"
     }
   },
   "globalSearch": {

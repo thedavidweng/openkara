@@ -502,6 +502,9 @@ func (h *Host) ResourceClient(sourceID string) (*http.Client, error) {
 // against the installed source's declared resource_origins and media_origins
 // and descriptor header allowlist.
 func (h *Host) ValidateResourceRequest(sourceID, rawURL string, headers map[string]string) error {
+	if h.allowsBuiltinArtwork(sourceID, rawURL, headers) {
+		return nil
+	}
 	origins, allowLoopback, err := h.resourceOriginsFor(sourceID)
 	if err != nil {
 		return err

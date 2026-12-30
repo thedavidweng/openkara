@@ -23,6 +23,8 @@ export default ({ command }: { command: string }) => ({
     infoPlist: {
       NSMicrophoneUsageDescription:
         "OpenKara uses the microphone so you can hear your voice with the music. Your voice is not recorded.",
+      NSAppleMusicUsageDescription:
+        "OpenKara accesses your Music library to browse and play your unencrypted local songs and playlists.",
     },
     entitlements: "build/entitlements.plist",
     signingIdentity: process.env.MACOS_SIGNING_IDENTITY ?? "-",

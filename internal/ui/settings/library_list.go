@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/remote"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
@@ -50,6 +51,7 @@ func libraryPage(store *appstate.Store, theme uikit.Theme) {
 			}).Style(style.MinHeight(28))
 		})
 	})
+	iTunesLibrarySection(store)
 	if runtime.GOOS == "darwin" && remoteICloudRoot() != "" {
 		iCloudSection(store, theme)
 	}
@@ -81,6 +83,21 @@ func libraryPage(store *appstate.Store, theme uikit.Theme) {
 	localInputDialog(store, deleting)
 	localConfirmDialog(store, confirming)
 	integrityReportDialog(store, integrity)
+}
+
+func iTunesLibrarySection(store *appstate.Store) {
+	section(store, "", func() {
+		iTunes := cfgSig(store, false, func(c *config.AppConfig) bool { return c.EffectiveITunesSourceEnabled() })
+		settingRow(store, "settings.onlineSources.itunes", "settings.onlineSources.itunesDescription", func() {
+			switchControl(store, tr(store, "settings.onlineSources.itunes"), iTunes)
+		})
+		watchChanges(iTunes.Get, func(value, _ bool) {
+			persistConfig(store, tr(store, "settings.onlineSources.itunes"), func(c *config.AppConfig) { c.ITunesSourceEnabled = &value })
+			if store.Services != nil && store.Services.SourceHost != nil {
+				store.SetSourceEnabled("itunes", value)
+			}
+		})
+	})
 }
 
 func libraryRow(store *appstate.Store, theme uikit.Theme, lib model.RegisteredLibrary, deleting *ui.Signal[*inputRequest], confirming *ui.Signal[*confirmRequest], reauthorizing *ui.Signal[*model.RegisteredLibrary], renaming *ui.Signal[*inputRequest], integrity *ui.Signal[*model.IntegrityReport]) {

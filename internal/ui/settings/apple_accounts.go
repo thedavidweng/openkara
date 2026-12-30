@@ -19,39 +19,80 @@ func appleAccounts(store *appstate.Store, theme uikit.Theme) {
 		return
 	}
 	provider := store.Services.Apple
-	accounts := ui.NewSignalFunc[[]apple.Account](nil, nil)
+	initial := provider.Accounts()
+	accounts := ui.NewSignalFunc(initial, nil)
 	subscriptions := ui.NewSignalFunc[map[string]apple.Subscription](nil, nil)
+	itunesCounts := ui.NewSignalFunc[map[string]int](nil, nil)
 	adding := ui.NewSignal(false)
 	confirming := ui.NewSignal[*confirmRequest](nil)
 
+	probeAccountDetails := func(list []apple.Account, force bool) {
+		for _, account := range list {
+			id := account.ID
+			if force || subscriptions.Peek()[id].State == "" {
+				store.RunValue(tr(store, "settings.apple.refresh"), func(ctx context.Context) (any, error) {
+					status, err := provider.SubscriptionStatus(ctx, id)
+					if err != nil {
+						return nil, nil
+					}
+					return map[string]apple.Subscription{id: status}, nil
+				}, func(value any) {
+					entry, _ := value.(map[string]apple.Subscription)
+					for key, status := range entry {
+						merged := map[string]apple.Subscription{}
+						for k, v := range subscriptions.Peek() {
+							merged[k] = v
+						}
+						merged[key] = status
+						subscriptions.Set(merged)
+					}
+				})
+			}
+			if _, ok := itunesCounts.Peek()[id]; force || !ok {
+				store.RunValue(tr(store, "settings.apple.refresh"), func(ctx context.Context) (any, error) {
+					tracks, err := provider.CloudLibraryTracks(ctx, id, force)
+					if err != nil {
+						return nil, nil
+					}
+					return map[string]int{id: len(tracks)}, nil
+				}, func(value any) {
+					entry, _ := value.(map[string]int)
+					for key, count := range entry {
+						merged := map[string]int{}
+						for k, v := range itunesCounts.Peek() {
+							merged[k] = v
+						}
+						merged[key] = count
+						itunesCounts.Set(merged)
+					}
+				})
+			}
+		}
+	}
+	refreshITunes := func() {
+		if store.Services != nil && store.Services.SourceHost != nil {
+			store.Run(tr(store, "settings.apple.refresh"), func(ctx context.Context) error {
+				_ = store.Services.SourceHost.RefreshSource(ctx, "itunes")
+				store.RefreshStreaming()
+				return nil
+			})
+		} else {
+			store.RefreshStreaming()
+		}
+	}
 	refresh := func() {
 		list := provider.Accounts()
 		accounts.Set(list)
-		for _, account := range list {
-			if _, ok := subscriptions.Peek()[account.ID]; ok {
-				continue
-			}
-			id := account.ID
-			store.RunValue(tr(store, "settings.apple.refresh"), func(ctx context.Context) (any, error) {
-				status, err := provider.SubscriptionStatus(ctx, id)
-				if err != nil {
-					return nil, nil
-				}
-				return map[string]apple.Subscription{id: status}, nil
-			}, func(value any) {
-				entry, _ := value.(map[string]apple.Subscription)
-				for key, status := range entry {
-					merged := map[string]apple.Subscription{}
-					for k, v := range subscriptions.Peek() {
-						merged[k] = v
-					}
-					merged[key] = status
-					subscriptions.Set(merged)
-				}
-			})
-		}
+		probeAccountDetails(list, false)
+		refreshITunes()
 	}
-	refresh()
+	forceRefresh := func() {
+		list := provider.Accounts()
+		accounts.Set(list)
+		probeAccountDetails(list, true)
+		refreshITunes()
+	}
+	probeAccountDetails(initial, false)
 
 	section(store, "settings.apple.title", func() {
 		ui.Text(trd(store, "settings.apple.description")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.3), style.Padding(0, 0, 4, 0))
@@ -61,11 +102,17 @@ func appleAccounts(store *appstate.Store, theme uikit.Theme) {
 				ui.Text(trd(store, "settings.apple.empty")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Padding(4, 0, 4, 0))
 				return
 			}
+			subs := subscriptions.Get()
+			counts := itunesCounts.Get()
 			for _, account := range list {
-				appleAccountRow(store, theme, provider, account, subscriptionKey(subscriptions.Get()[account.ID]), confirming, refresh)
+				count, hasCount := counts[account.ID]
+				appleAccountRow(store, theme, provider, account, subscriptionKey(subs[account.ID]), count, hasCount, confirming, refresh)
 			}
 		})
-		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Padding(4, 0, 0, 0)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8), style.Padding(4, 0, 0, 0)).Children(func() {
+			ui.Show(func() bool { return len(accounts.Get()) > 0 }, func() {
+				uikit.PlainButton(trd(store, "catalog.streaming.refresh")).OnClick(forceRefresh)
+			})
 			uikit.PlainButton(trd(store, "settings.apple.addAccount")).OnClick(func() { adding.Set(true) })
 		})
 	})
@@ -87,7 +134,7 @@ func subscriptionKey(status apple.Subscription) string {
 	}
 }
 
-func appleAccountRow(store *appstate.Store, theme uikit.Theme, provider *apple.Provider, account apple.Account, subKey string, confirming *ui.Signal[*confirmRequest], refresh func()) {
+func appleAccountRow(store *appstate.Store, theme uikit.Theme, provider *apple.Provider, account apple.Account, subKey string, itunesCount int, hasITunesCount bool, confirming *ui.Signal[*confirmRequest], refresh func()) {
 	ui.Row().Role(ui.RoleGroup).Label(account.Name).Style(style.Width(style.Fill), style.Gap(8), style.Padding(6, 0), style.Align(style.Center)).Children(func() {
 		ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Gap(1)).Children(func() {
 			ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
@@ -113,6 +160,10 @@ func appleAccountRow(store *appstate.Store, theme uikit.Theme, provider *apple.P
 					separator()
 					ui.Text(trd(store, subKey)).Style(detailStyle...)
 				}
+				if hasITunesCount && itunesCount > 0 {
+					separator()
+					ui.Text(trd(store, "settings.apple.itunesSongCount", map[string]any{"count": itunesCount})).Style(detailStyle...)
+				}
 				if !account.Ready {
 					separator()
 					ui.Text(trd(store, "settings.apple.signInAgain")).Style(detailStyle...)
@@ -126,6 +177,7 @@ func appleAccountRow(store *appstate.Store, theme uikit.Theme, provider *apple.P
 						return err
 					}
 					refresh()
+					store.RefreshStreaming()
 					return nil
 				})
 			})
@@ -142,6 +194,7 @@ func appleAccountRow(store *appstate.Store, theme uikit.Theme, provider *apple.P
 							return err
 						}
 						refresh()
+						store.RefreshStreaming()
 						return nil
 					})
 				},
@@ -278,6 +331,7 @@ func appleLoginDone(store *appstate.Store, flow *appleLoginState, adding *ui.Sig
 	case "logged_in":
 		adding.Set(false)
 		refresh()
+		store.RefreshStreaming()
 	default:
 		flow.status.Set(tr(store, "settings.apple.errorSignIn"))
 	}

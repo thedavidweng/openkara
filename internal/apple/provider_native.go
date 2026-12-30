@@ -31,8 +31,9 @@ type Options struct {
 type Provider struct {
 	client *amsdk.Client
 
-	mu     sync.Mutex
-	closed bool
+	mu         sync.Mutex
+	closed     bool
+	cloudCache map[string]cloudLibraryCacheEntry
 }
 
 // New opens the account manager, loading any stored accounts. It never starts
@@ -56,7 +57,10 @@ func New(opts Options) (*Provider, error) {
 	if err != nil {
 		return nil, fmt.Errorf("apple: open account manager: %w", err)
 	}
-	return &Provider{client: client}, nil
+	return &Provider{
+		client:     client,
+		cloudCache: map[string]cloudLibraryCacheEntry{},
+	}, nil
 }
 
 // Close shuts down sessions and the account manager.
@@ -124,7 +128,13 @@ func (p *Provider) RemoveAccount(selector string) error {
 	if err := p.checkOpen(); err != nil {
 		return err
 	}
-	return p.client.Manager().RemoveAccount(selector)
+	err := p.client.Manager().RemoveAccount(selector)
+	if err == nil {
+		p.mu.Lock()
+		delete(p.cloudCache, selector)
+		p.mu.Unlock()
+	}
+	return err
 }
 
 // SetDefaultAccount chooses the account media resolution falls back to.

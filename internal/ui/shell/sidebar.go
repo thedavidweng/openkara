@@ -64,6 +64,34 @@ func installedStreamingSource(source model.StreamingSource) bool {
 	return source.Enabled && source.InstalledVersion != nil && *source.InstalledVersion != ""
 }
 
+func isLibraryBuiltInSource(source model.StreamingSource) bool {
+	return source.BuiltIn && source.SourceID == "itunes" && installedStreamingSource(source)
+}
+
+func onlineStreamingSource(source model.StreamingSource) bool {
+	return installedStreamingSource(source) && !isLibraryBuiltInSource(source)
+}
+
+func sourceNavRow(store *appstate.Store, theme uikit.Theme, source model.StreamingSource, iconColor s.Color) {
+	session, hasSession := store.StreamingSessions.Get()[source.SourceID]
+	signedIn := hasSession && session.SignedIn && !session.Expired
+	unavailable := !signedIn && (!source.Loaded || source.State != model.SourceReady)
+	active := store.ActiveView.Get() == appstate.ViewStreaming && store.ActiveStreamingSourceID.Get() == source.SourceID
+	accessory, status := func() {}, ""
+	if signedIn {
+		status = tr(store, "catalog.streaming.signedIn")
+		accessory = func() { dot(6.5, theme.Success, s.Margin(0, 0, 0, 6.5)) }
+	} else if unavailable {
+		status = tr(store, "settings.streaming.states.unavailable")
+		accessory = func() {
+			uikit.Icon(uikit.IconWarning, 13).Style(s.TextColor(theme.Warning), s.NoShrink(true), s.Margin(0, 0, 0, 6.5))
+		}
+	}
+	navRow(theme, music2SVG, iconColor, source.Name, "", active, accessory, func() {
+		activateContentView(store, appstate.ViewStreaming, source.SourceID, "")
+	}).Description(status)
+}
+
 func activateContentView(store *appstate.Store, view appstate.ViewID, streamingSourceID, playlistID string) {
 	store.ActiveView.Set(view)
 	store.ActiveStreamingSourceID.Set(streamingSourceID)
@@ -77,33 +105,16 @@ func streamingSourceRows(store *appstate.Store, theme uikit.Theme) {
 			return
 		}
 		sources := store.StreamingSources.Get()
-		if !youtubeEnabled(store) && !slices.ContainsFunc(sources, installedStreamingSource) {
+		if !youtubeEnabled(store) && !slices.ContainsFunc(sources, onlineStreamingSource) {
 			return
 		}
 		navSection(true, func() {
 			sectionLabel(theme, tr(store, "sidebar.onlineSources"))
 			for _, source := range sources {
-				if !installedStreamingSource(source) {
+				if !onlineStreamingSource(source) {
 					continue
 				}
-				source := source
-				session, hasSession := store.StreamingSessions.Get()[source.SourceID]
-				signedIn := hasSession && session.SignedIn && !session.Expired
-				unavailable := !signedIn && (!source.Loaded || source.State != model.SourceReady)
-				active := store.ActiveView.Get() == appstate.ViewStreaming && store.ActiveStreamingSourceID.Get() == source.SourceID
-				accessory, status := func() {}, ""
-				if signedIn {
-					status = tr(store, "catalog.streaming.signedIn")
-					accessory = func() { dot(6.5, theme.Success, s.Margin(0, 0, 0, 6.5)) }
-				} else if unavailable {
-					status = tr(store, "settings.streaming.states.unavailable")
-					accessory = func() {
-						uikit.Icon(uikit.IconWarning, 13).Style(s.TextColor(theme.Warning), s.NoShrink(true), s.Margin(0, 0, 0, 6.5))
-					}
-				}
-				navRow(theme, music2SVG, theme.Text, source.Name, "", active, accessory, func() {
-					activateContentView(store, appstate.ViewStreaming, source.SourceID, "")
-				}).Description(status)
+				sourceNavRow(store, theme, source, theme.Text)
 			}
 			if youtubeEnabled(store) {
 				navRow(theme, linkSVG, theme.Accent, tr(store, "sidebar.youtubeLink"), primaryShortcutDisplay("L"), false, nil, func() { openYouTubeLinkDialog(store) })
@@ -264,6 +275,11 @@ func librarySection(store *appstate.Store, theme uikit.Theme, libraryFilter *ui.
 				libraryFilter.Set("separated")
 				activateContentView(store, appstate.ViewLibrary, "", "")
 			})
+			for _, source := range store.StreamingSources.Get() {
+				if isLibraryBuiltInSource(source) {
+					sourceNavRow(store, theme, source, theme.Accent)
+				}
+			}
 		})
 	})
 }

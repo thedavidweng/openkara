@@ -280,10 +280,10 @@ func (s *Source) appleAPI(ctx context.Context, base, apiPath string, query url.V
 
 func (s *Source) verifyAppleToken(ctx context.Context, rawToken string) (*cloudSession, error) {
 	token := strings.Trim(strings.TrimSpace(rawToken), `"`)
-	if unescaped, err := url.QueryUnescape(token); err == nil {
+	if unescaped, err := url.PathUnescape(token); err == nil {
 		token = unescaped
 	}
-	if len(token) < 16 || len(token) > 4096 {
+	if len(token) < 16 || len(token) > 4096 || strings.ContainsAny(token, " \t\r\n") {
 		return nil, errors.New("itunes: invalid media-user-token")
 	}
 	probe := &cloudSession{Token: token}
@@ -471,7 +471,7 @@ func extensionFromURL(rawURL string) string {
 // Apple's webPlayback endpoint and opens ONLY unencrypted assets (direct HTTPS
 // file or unencrypted HLS). DRM-protected streams fail closed with a refusal.
 func (s *Source) openUnencryptedCloudAsset(ctx context.Context, trackID string, isLibrary bool, quality string) (nativemedia.Object, error) {
-	cred := s.currentCloudSession()
+	cred := s.currentCloudSession(ctx)
 	if cred == nil || cred.Token == "" {
 		return nil, nativemedia.Refuse(model.ImportRefusalSignInRequired, "Sign in to iCloud Music Library to access cloud tracks.")
 	}

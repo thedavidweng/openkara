@@ -1054,7 +1054,7 @@
     },
     "apple": {
       "title": "Apple-Accounts",
-      "description": "Melde dich mit einer Apple-ID an, um den vollen Apple-Music-Mitgliederston abzuspielen.",
+      "description": "Melde dich mit einer Apple-ID an, um Apple-Music-Audio abzuspielen und auf deine iCloud-Musikmediathek zuzugreifen.",
       "empty": "Noch keine Apple-Accounts.",
       "addAccount": "Apple-Account hinzufügen",
       "signInTitle": "Mit Apple-ID anmelden",
@@ -1080,7 +1080,8 @@
       "errorInvalidCode": "Dieser Bestätigungscode hat nicht funktioniert. Erneut versuchen.",
       "errorDeviceLimit": "Dieser Account hat Apples Gerätelimit erreicht. Entferne ein Gerät in den Apple-Accounteinstellungen.",
       "errorAccountExists": "Dieser Account ist bereits angemeldet.",
-      "errorSignIn": "Anmeldung fehlgeschlagen. Prüfe deine Verbindung und versuche es erneut."
+      "errorSignIn": "Anmeldung fehlgeschlagen. Prüfe deine Verbindung und versuche es erneut.",
+      "itunesSongCount": "{{count}} iTunes-Titel"
     }
   },
   "bootstrap": {
@@ -1333,7 +1334,8 @@
         "failed": "Einige Titel wurden nicht heruntergeladen",
         "failedHint": "Prüfe deine Verbindung und lade sie dann erneut herunter.",
         "paused": "Stelle eine Internetverbindung her, um deine heruntergeladenen Titel wieder abzuspielen."
-      }
+      },
+      "refresh": "Aktualisieren"
     }
   },
   "globalSearch": {

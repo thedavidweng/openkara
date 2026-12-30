@@ -1054,7 +1054,7 @@
     },
     "apple": {
       "title": "Apple Hesapları",
-      "description": "Apple Music üye sesinin tamamını çalmak için Apple ID ile giriş yapın.",
+      "description": "Apple Music sesini çalmak ve iCloud Müzik Arşivinize erişmek için Apple ID ile giriş yapın.",
       "empty": "Henüz Apple hesabı yok.",
       "addAccount": "Apple Hesabı Ekle",
       "signInTitle": "Apple ID ile giriş yap",
@@ -1080,7 +1080,8 @@
       "errorInvalidCode": "Doğrulama kodu geçersiz. Tekrar deneyin.",
       "errorDeviceLimit": "Bu hesap Apple'ın aygıt sınırına ulaştı. Apple hesap ayarlarınızdan bir aygıt kaldırın.",
       "errorAccountExists": "Bu hesap zaten giriş yapmış.",
-      "errorSignIn": "Giriş başarısız. Bağlantınızı kontrol edip tekrar deneyin."
+      "errorSignIn": "Giriş başarısız. Bağlantınızı kontrol edip tekrar deneyin.",
+      "itunesSongCount": "{{count}} iTunes şarkısı"
     }
   },
   "bootstrap": {
@@ -1333,7 +1334,8 @@
         "failed": "Bazı şarkılar indirilemedi",
         "failedHint": "Bağlantınızı denetleyin, ardından yeniden indirin.",
         "paused": "İndirilen şarkıları yeniden çalmak için internete bağlanın."
-      }
+      },
+      "refresh": "Yenile"
     }
   },
   "globalSearch": {

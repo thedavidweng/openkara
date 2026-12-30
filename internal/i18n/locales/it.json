@@ -1058,7 +1058,7 @@
     },
     "apple": {
       "title": "Account Apple",
-      "description": "Accedi con un ID Apple per riprodurre l'audio completo riservato agli abbonati Apple Music.",
+      "description": "Accedi con un ID Apple per riprodurre l’audio di Apple Music e accedere alla tua libreria musicale di iCloud.",
       "empty": "Nessun account Apple per ora.",
       "addAccount": "Aggiungi account Apple",
       "signInTitle": "Accedi con ID Apple",
@@ -1084,7 +1084,8 @@
       "errorInvalidCode": "Codice di verifica non valido. Riprova.",
       "errorDeviceLimit": "Questo account ha raggiunto il limite di dispositivi di Apple. Rimuovi un dispositivo nelle impostazioni dell'account Apple.",
       "errorAccountExists": "Questo account ha già effettuato l'accesso.",
-      "errorSignIn": "Accesso non riuscito. Controlla la connessione e riprova."
+      "errorSignIn": "Accesso non riuscito. Controlla la connessione e riprova.",
+      "itunesSongCount": "{{count}} brani iTunes"
     }
   },
   "bootstrap": {
@@ -1338,7 +1339,8 @@
         "failed": "Alcuni brani non sono stati scaricati",
         "failedHint": "Controlla la connessione, poi scaricali di nuovo.",
         "paused": "Connettiti a internet per riprodurre di nuovo i brani scaricati."
-      }
+      },
+      "refresh": "Aggiorna"
     }
   },
   "globalSearch": {

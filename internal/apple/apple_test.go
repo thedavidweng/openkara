@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	amcore "github.com/SyngUp/amcore-hiro-go"
+	"github.com/SyngUp/amcore-hiro-go/account"
 
 	"github.com/thedavidweng/openkara/internal/credentials"
 	"github.com/thedavidweng/openkara/internal/model"
@@ -180,6 +181,9 @@ func TestStorageCodecRoundTrip(t *testing.T) {
 	if string(sealed) == `{"secret":true}` {
 		t.Fatal("Seal returned plaintext")
 	}
+	if !account.IsEncryptedEnvelope(sealed) {
+		t.Fatalf("Seal must emit an amcore $amdl_enc envelope so restarts do not double-seal: %q", sealed)
+	}
 	opened, err := codec.Open("session.json", sealed)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -194,6 +198,60 @@ func TestStorageCodecRoundTrip(t *testing.T) {
 	again := newKeychainCodec(store)
 	if _, err := again.Open("session.json", sealed); err != nil {
 		t.Fatalf("Open after reload: %v", err)
+	}
+	// Legacy double-sealed raw binary ciphertexts recover cleanly.
+	aead, err := codec.aead()
+	if err != nil {
+		t.Fatal(err)
+	}
+	nonce1 := make([]byte, aead.NonceSize())
+	nonce2 := make([]byte, aead.NonceSize())
+	nonce2[0] = 1
+	layer1 := aead.Seal(nonce1, nonce1, []byte(`{"recovered":true}`), []byte("session.json"))
+	layer2 := aead.Seal(nonce2, nonce2, layer1, []byte("session.json"))
+	recovered, err := again.Open("session.json", layer2)
+	if err != nil || string(recovered) != `{"recovered":true}` {
+		t.Fatalf("legacy double-sealed recovery = (%q, %v)", recovered, err)
+	}
+	// Legacy raw-binary ciphertext wrapped inside a $amdl_enc envelope recovers too.
+	wrappedLegacy, err := codec.Seal("session.json", layer1)
+	if err != nil {
+		t.Fatalf("Seal legacy: %v", err)
+	}
+	recovered2, err := again.Open("session.json", wrappedLegacy)
+	if err != nil || string(recovered2) != `{"recovered":true}` {
+		t.Fatalf("envelope-wrapped legacy recovery = (%q, %v)", recovered2, err)
+	}
+}
+
+func TestParseMusicLibraryPlist(t *testing.T) {
+	okXML := `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>pings</key><array></array>
+<key>songList</key><array><dict>
+<key>URL</key><string>https://cdn.example.com/audio/track.m4a</string>
+<key>fileExtension</key><string>m4a</string>
+</dict></array>
+</dict></plist>`
+	got, err := parseMusicLibraryPlist([]byte(okXML))
+	if err != nil {
+		t.Fatalf("parseMusicLibraryPlist ok: %v", err)
+	}
+	if got.URL != "https://cdn.example.com/audio/track.m4a" || got.FileExtension != "m4a" {
+		t.Fatalf("got = %+v", got)
+	}
+
+	failXML := `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>failureType</key><string>3561</string>
+<key>customerMessage</key><string>MissingSagaId</string>
+</dict></plist>`
+	got, err = parseMusicLibraryPlist([]byte(failXML))
+	if err != nil {
+		t.Fatalf("parseMusicLibraryPlist fail: %v", err)
+	}
+	if got.URL != "" || got.FailureType != "3561" || got.CustomerMessage != "MissingSagaId" {
+		t.Fatalf("fail got = %+v", got)
 	}
 }
 
