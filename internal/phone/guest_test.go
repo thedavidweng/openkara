@@ -440,7 +440,7 @@ func TestGuestBrowser(t *testing.T) {
 			"browse a source", "request a YouTube link", "ask for the microphone on a secure page",
 			"connect with the stage code", "fit a small phone", "read text on a phone", "scroll the mic panel on small viewports", "leave no hover style after a tap", "fit a sheet on a small phone", "follow the browser language", "show ended session",
 			"hide sources without permission", "request an online song", "follow progress by tick", "dismiss a request", "pick a source before the downgrade",
-			"check lyric ruby and host labels", "check lyric contrast in normal and focus modes", "check lyrics in forced colors", "check control contrast":
+			"check lyric ruby and host labels", "check lyric contrast in normal and focus modes", "check lyrics in forced colors", "check control contrast", "reflow short viewports":
 			t.Errorf("phone browser check failed at %s", step)
 		default:
 			t.Error("unexpected phone browser output")

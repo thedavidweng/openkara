@@ -32,19 +32,44 @@ function faintText() {
   return "";
 }
 
-// Runs in the page: #panel-mic scrolls vertically without horizontal overflow
-// and brings every requested control cleanly into view without clipping behind
-// .seg or #mini.
+// Runs in the page: #panel-mic scrolls vertically (via the document on short
+// viewports or internally on taller viewports) without horizontal overflow and
+// brings every requested control cleanly into view without clipping.
 function micReflows({ controls, expectMini }) {
   const panel = document.getElementById("panel-mic");
-  const seg = document.querySelector(".seg").getBoundingClientRect();
+  const seg = document.querySelector(".seg");
   const mini = document.getElementById("mini");
   const miniVisible = mini.checkVisibility({ visibilityProperty: true });
   if (miniVisible !== expectMini) return false;
   if (document.documentElement.scrollWidth > innerWidth) return false;
   if (panel.scrollWidth > panel.clientWidth) return false;
+  const docScroll = getComputedStyle(panel).overflowY === "visible";
+  if (docScroll) {
+    window.scrollTo(0, 0);
+    const segRect = seg.getBoundingClientRect();
+    const panelRect = panel.getBoundingClientRect();
+    if (segRect.top < 0 || panelRect.top < segRect.bottom - 0.5) return false;
+    if (miniVisible && mini.getBoundingClientRect().top < panelRect.bottom - 0.5) return false;
+    const inViewport = (node) => {
+      const box = node.getBoundingClientRect();
+      return box.width > 0 && box.height > 0 &&
+        box.left >= 0 && box.right <= innerWidth &&
+        box.top >= -0.5 && box.bottom <= innerHeight + 0.5;
+    };
+    for (const selector of controls) {
+      const node = document.querySelector(selector);
+      if (!node || !node.checkVisibility({ visibilityProperty: true })) return false;
+      node.scrollIntoView({ block: "nearest", inline: "nearest" });
+      if (!inViewport(node)) return false;
+    }
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    if (!inViewport(miniVisible ? mini : document.querySelector(controls[controls.length - 1]))) return false;
+    window.scrollTo(0, 0);
+    return true;
+  }
+  const segRect = seg.getBoundingClientRect();
   const panelRect = panel.getBoundingClientRect();
-  if (seg.top < 0 || panelRect.top < seg.bottom - 0.5) return false;
+  if (segRect.top < 0 || panelRect.top < segRect.bottom - 0.5) return false;
   const maxBottom = miniVisible ? mini.getBoundingClientRect().top : innerHeight;
   if (panelRect.bottom > maxBottom + 0.5) return false;
   const inView = (node) => {
@@ -52,7 +77,7 @@ function micReflows({ controls, expectMini }) {
     return box.width > 0 && box.height > 0 &&
       box.left >= 0 && box.right <= innerWidth &&
       box.top >= panelRect.top - 0.5 && box.bottom <= panelRect.bottom + 0.5 &&
-      box.top >= seg.bottom - 0.5 && box.bottom <= maxBottom + 0.5;
+      box.top >= segRect.bottom - 0.5 && box.bottom <= maxBottom + 0.5;
   };
   panel.scrollTop = 0;
   if (document.querySelector(controls[0]).getBoundingClientRect().top < panelRect.top - 0.5) return false;
@@ -616,6 +641,110 @@ async function main() {
       if (!ok) throw Error();
     };
     await checkControlContrast();
+    await pocket.locator("#sound-done").click();
+    await pocket.locator("#scrim").waitFor({ state: "hidden" });
+    step = "reflow short viewports";
+    // Portrait baseline at 320x568 stays locked to 100dvh with internal scrolling.
+    const portraitOk = await pocket.evaluate(() => {
+      const htmlStyle = getComputedStyle(document.documentElement);
+      const lyricsStyle = getComputedStyle(document.getElementById("lyrics-list"));
+      const shellRect = document.getElementById("shell").getBoundingClientRect();
+      return htmlStyle.overflowY === "hidden" &&
+        Math.abs(shellRect.height - innerHeight) <= 1 &&
+        lyricsStyle.overflowY === "auto" &&
+        lyricsStyle.maskImage !== "none";
+    });
+    if (!portraitOk) throw Error();
+    // 320x256 (400% zoom) unlocks document scrolling across all tabs and focus mode.
+    await pocket.setViewportSize({ width: 320, height: 256 });
+    const shortLyricsOk = await pocket.evaluate(() => {
+      const htmlStyle = getComputedStyle(document.documentElement);
+      const bodyStyle = getComputedStyle(document.body);
+      const lyrics = document.getElementById("lyrics-list");
+      const lyricsStyle = getComputedStyle(lyrics);
+      const active = lyrics.querySelector(".lyric-line.active");
+      if (!active) return false;
+      const activeRect = active.getBoundingClientRect();
+      return htmlStyle.overflowY === "auto" &&
+        bodyStyle.overflowY === "auto" &&
+        document.documentElement.scrollWidth <= innerWidth &&
+        lyricsStyle.overflowY === "visible" &&
+        lyricsStyle.maskImage === "none" &&
+        lyrics.getBoundingClientRect().height > 200 &&
+        activeRect.top >= -1 && activeRect.bottom <= innerHeight + 1;
+    });
+    if (!shortLyricsOk) throw Error();
+    // Focus mode at 320x256 keeps lyrics unmasked and active line visible.
+    await pocket.locator("#focus-enter").click();
+    await pocket.locator("body.focus").waitFor();
+    const shortFocusOk = await pocket.evaluate(() => {
+      const lyrics = document.getElementById("lyrics-list");
+      const lyricsStyle = getComputedStyle(lyrics);
+      const active = lyrics.querySelector(".lyric-line.active");
+      const exitRect = document.getElementById("focus-exit").getBoundingClientRect();
+      if (!active) return false;
+      const activeRect = active.getBoundingClientRect();
+      return document.documentElement.scrollWidth <= innerWidth &&
+        lyricsStyle.maskImage === "none" &&
+        activeRect.top >= -1 && activeRect.bottom <= innerHeight + 1 &&
+        exitRect.top >= 0 && exitRect.bottom <= innerHeight;
+    });
+    if (!shortFocusOk) throw Error();
+    await pocket.locator("#focus-exit").click();
+    await pocket.locator("body:not(.focus)").waitFor();
+    // Real user wheel scroll moves the document and pauses auto-follow.
+    const beforeDocWheel = await pocket.evaluate(() => Math.round(window.scrollY));
+    await pocket.mouse.move(160, 128);
+    await pocket.mouse.wheel(0, beforeDocWheel > 50 ? -200 : 200);
+    await pocket.waitForTimeout(200);
+    const afterDocWheel = await pocket.evaluate(() => Math.round(window.scrollY));
+    if (afterDocWheel === beforeDocWheel) throw Error();
+    // Opening a modal sheet at 320x256 locks background page scroll while keeping the sheet scrollable.
+    await pocket.locator("#sound-open").click();
+    await pocket.locator("#sound-sheet.open").waitFor();
+    const sheetScrollBefore = await pocket.evaluate(() => Math.round(window.scrollY));
+    await pocket.mouse.move(8, 8);
+    await pocket.mouse.wheel(0, 300);
+    await pocket.waitForTimeout(150);
+    const shortSheetOk = await pocket.evaluate((beforeY) => {
+      const htmlStyle = getComputedStyle(document.documentElement);
+      const bodyStyle = getComputedStyle(document.body);
+      const sheetEl = document.getElementById("sound-sheet");
+      const sheetStyle = getComputedStyle(sheetEl);
+      return Math.round(window.scrollY) === beforeY &&
+        htmlStyle.overflowY === "hidden" &&
+        bodyStyle.overflowY === "hidden" &&
+        sheetStyle.overflowY === "auto" &&
+        sheetEl.scrollHeight > sheetEl.clientHeight;
+    }, sheetScrollBefore);
+    if (!shortSheetOk) throw Error();
+    await pocket.locator("#sound-done").click();
+    await pocket.locator("#scrim").waitFor({ state: "hidden" });
+    // Songs and Queue tabs expand naturally at 320x256 with zero horizontal overflow.
+    for (const [tab, listId] of [["browse", "results"], ["queue", "queue-list"]]) {
+      await pocket.evaluate(() => window.scrollTo(0, 0));
+      await pocket.locator(`button[data-tab="${tab}"]`).click();
+      await pocket.locator(`#${listId} .item`).first().waitFor();
+      const tabOk = await pocket.evaluate((id) => {
+        const listEl = document.getElementById(id);
+        const item = listEl.querySelector(".item");
+        return document.documentElement.scrollWidth <= innerWidth &&
+          getComputedStyle(listEl).overflowY === "visible" &&
+          listEl.getBoundingClientRect().height >= item.getBoundingClientRect().height &&
+          item.getBoundingClientRect().height >= 60;
+      }, listId);
+      if (!tabOk) throw Error();
+    }
+    // 667x375 landscape also uses natural document flow with zero horizontal overflow.
+    await pocket.setViewportSize({ width: 667, height: 375 });
+    const landscapeOk = await pocket.evaluate(() => {
+      const listEl = document.getElementById("queue-list");
+      return getComputedStyle(document.documentElement).overflowY === "auto" &&
+        getComputedStyle(listEl).overflowY === "visible" &&
+        document.documentElement.scrollWidth <= innerWidth;
+    });
+    if (!landscapeOk) throw Error();
+
     step = "show ended session";
     await fresh.clearCookies();
     await phone.reload();
