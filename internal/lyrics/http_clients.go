@@ -158,7 +158,17 @@ func (c *LrcAPIClient) FetchByTrack(ctx context.Context, query LookupQuery) (*Lr
 	if json.Unmarshal(raw, &hits) == nil {
 		best := -1
 		for i := range hits {
-			if strings.TrimSpace(hits[i].LRC) != "" && (best < 0 || hits[i].Score > hits[best].Score) {
+			lrc := strings.TrimSpace(hits[i].LRC)
+			if lrc == "" || IsPureMusicPlaceholderLyrics(lrc) {
+				continue
+			}
+			if hits[i].Title != "" && !TitleSimilar(query.TrackName, hits[i].Title) {
+				continue
+			}
+			if query.ArtistName != "" && hits[i].Artist != "" && !ArtistsOverlap(query.ArtistName, []string{hits[i].Artist}) {
+				continue
+			}
+			if best < 0 || hits[i].Score > hits[best].Score {
 				best = i
 			}
 		}

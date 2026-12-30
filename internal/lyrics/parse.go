@@ -265,6 +265,78 @@ func isLatinScriptText(text string) bool {
 	return hasLetter
 }
 
+var nonSingableCreditPrefixes = []string{
+	"作词", "作詞", "作曲", "编曲", "編曲", "词", "詞", "曲",
+	"演唱", "制作人", "製作人", "混音", "母带", "母帶", "监制", "監製",
+	"录音", "錄音", "出品", "发行", "發行", "和声", "和聲", "企划", "企劃",
+	"统筹", "統籌", "吉他", "贝斯", "貝斯", "钢琴", "鋼琴", "弦乐", "弦樂",
+	"lyricist", "composer", "arranger", "producer",
+}
+
+func isPureMusicNotice(text string) bool {
+	s := strings.TrimSpace(text)
+	if s == "" {
+		return false
+	}
+	s = strings.TrimRight(s, "。！!.,，~～ ")
+	switch s {
+	case "纯音乐，请欣赏", "纯音乐,请欣赏", "纯音乐 请欣赏", "纯音乐",
+		"純音樂，請欣賞", "純音樂,請欣賞", "純音樂 請欣賞", "純音樂",
+		"无歌词", "無歌詞", "暂无歌词", "暫無歌詞":
+		return true
+	}
+	return strings.Contains(s, "纯音乐，请欣赏") ||
+		strings.Contains(s, "純音樂，請欣賞") ||
+		strings.Contains(s, "没有填词的纯音乐") ||
+		strings.Contains(s, "沒有填詞的純音樂")
+}
+
+func isCreditMetadataLine(text string) bool {
+	s := strings.TrimSpace(text)
+	if s == "" {
+		return false
+	}
+	lower := strings.ToLower(s)
+	for _, prefix := range nonSingableCreditPrefixes {
+		if strings.HasPrefix(lower, prefix) {
+			rest := strings.TrimSpace(lower[len(prefix):])
+			if strings.HasPrefix(rest, ":") || strings.HasPrefix(rest, "：") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func isNonSingableLyricLine(text string) bool {
+	return isPureMusicNotice(text) || isCreditMetadataLine(text)
+}
+
+// IsPureMusicPlaceholderLyrics reports whether raw LRC text contains only
+// pure-music notice and credit lines without actual lyrics.
+func IsPureMusicPlaceholderLyrics(raw string) bool {
+	lines, err := ParseLRC(raw)
+	if err != nil || len(lines) == 0 {
+		return false
+	}
+	hasNotice := false
+	for _, line := range lines {
+		text := strings.TrimSpace(line.Text)
+		if text == "" {
+			continue
+		}
+		if isPureMusicNotice(text) {
+			hasNotice = true
+			continue
+		}
+		if isCreditMetadataLine(text) {
+			continue
+		}
+		return false
+	}
+	return hasNotice
+}
+
 // LineNeedsRomanization reports whether a line's text is non-Latin and so
 // benefits from generated romanization, mirroring lyric-romanizer's detector.
 func LineNeedsRomanization(line model.LyricLine) bool {
@@ -273,7 +345,7 @@ func LineNeedsRomanization(line model.LyricLine) bool {
 
 func lineNeedsRomanization(line model.LyricLine) bool {
 	text := strings.TrimSpace(line.Text)
-	return text != "" && !isLatinScriptText(text)
+	return text != "" && !isLatinScriptText(text) && !isNonSingableLyricLine(text)
 }
 
 func transcriptionCandidate(line model.LyricLine) bool {

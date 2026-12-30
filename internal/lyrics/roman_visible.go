@@ -59,9 +59,10 @@ func LineMissesRomanization(line model.LyricLine) bool {
 }
 
 // VisibleRomanization returns the romanization worth rendering, or nil when
-// it is empty or only duplicates the original lyric text.
+// it is empty, duplicates the original lyric text, or belongs to a non-singable
+// notice or credit line.
 func VisibleRomanization(original string, roman *string) *string {
-	if roman == nil {
+	if roman == nil || isNonSingableLyricLine(original) {
 		return nil
 	}
 	trimmed := strings.TrimSpace(*roman)

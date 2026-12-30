@@ -285,6 +285,7 @@ func FetchPreviewDocument(ctx context.Context, songID string, query LookupQuery,
 }
 
 func fetchOnlineTimed(ctx context.Context, query LookupQuery, track TrackFetcher, amll *AMLLClient, lrclib *LRCLIBClient, lrcapi *LrcAPIClient) (onlineResult, error) {
+	query.TrackName = CleanLookupTitle(query.TrackName)
 	const (
 		slotTrack = iota
 		slotAMLL

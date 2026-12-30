@@ -323,7 +323,11 @@ func matchVersionBody(body string) bool {
 	if matchFixedPhrase(body, "lyric", "video") {
 		return true
 	}
-	for _, single := range []string{"audio", "mv", "karaoke", "instrumental", "live", "deluxe", "explicit", "clean", "version", "edit", "mono", "stereo"} {
+	switch body {
+	case "伴奏", "纯音乐", "純音樂", "カラオケ", "オフボーカル":
+		return true
+	}
+	for _, single := range []string{"audio", "mv", "karaoke", "instrumental", "inst", "inst.", "live", "deluxe", "explicit", "clean", "version", "edit", "mono", "stereo"} {
 		c.pos = 0
 		if c.lit(single) && c.end() {
 			return true
@@ -424,6 +428,22 @@ func matchVersionNoiseContent(content string) bool {
 		return false
 	}
 	return matchVersionBody(content[start:end])
+}
+
+// CleanLookupTitle strips bracketed version/instrumental suffixes (such as
+// "(instrumental)", "（伴奏）", "[Karaoke]") while preserving the original
+// casing so karaoke/instrumental tracks match the original vocal lyrics.
+func CleanLookupTitle(title string) string {
+	trimmed := strings.TrimSpace(title)
+	if trimmed == "" {
+		return ""
+	}
+	normalizedBrackets := strings.NewReplacer("（", "(", "）", ")", "【", "[", "】", "]").Replace(trimmed)
+	cleaned := strings.TrimSpace(collapseWhitespace(stripVersionNoise(normalizedBrackets)))
+	if cleaned == "" {
+		return trimmed
+	}
+	return cleaned
 }
 
 // splitArtistsNoise splits on the former artistSplit separators: comma,
