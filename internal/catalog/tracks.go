@@ -218,8 +218,7 @@ func lookupIdentities(ctx context.Context, q sqlExecutor, sourceID string, remot
 	const chunkSize = 200
 	for start := 0; start < len(remoteTrackIDs); start += chunkSize {
 		chunk := remoteTrackIDs[start:min(start+chunkSize, len(remoteTrackIDs))]
-		args := make([]any, 0, len(chunk)+1)
-		args = append(args, sourceID)
+		args := []any{sourceID}
 		for _, id := range chunk {
 			args = append(args, id)
 		}

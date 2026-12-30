@@ -163,7 +163,7 @@ func (l *offlineLibrary) stop() {
 }
 
 func (l *offlineLibrary) status() model.OfflineStatus {
-	status := model.OfflineStatus{SourceID: l.sourceID, Songs: make(map[string]model.OfflineSongState, len(l.index.Songs)+len(l.queue)+1), Downloaded: len(l.index.Songs), Playable: l.index.usable(), Completed: l.completed, Total: l.total}
+	status := model.OfflineStatus{SourceID: l.sourceID, Songs: map[string]model.OfflineSongState{}, Downloaded: len(l.index.Songs), Playable: l.index.usable(), Completed: l.completed, Total: l.total}
 	if l.index.Rights != nil {
 		status.Limit = l.index.Rights.Limit
 	}
