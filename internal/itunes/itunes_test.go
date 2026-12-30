@@ -641,3 +641,78 @@ func TestCloudPlaylistsAndHybridLocalSmartPlaylistResolution(t *testing.T) {
 		t.Fatalf("unexpected daap playlist tracks: %+v", daapTracks.Items)
 	}
 }
+
+func TestDAAPTrackPrefersLocalUnencryptedFile(t *testing.T) {
+	cfg, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	enabled := true
+	_ = cfg.Update(func(c *config.AppConfig) { c.ITunesSourceEnabled = &enabled })
+
+	audioDir := t.TempDir()
+	localPath := filepath.Join(audioDir, "matched.m4a")
+	if err := os.WriteFile(localPath, []byte("plain-m4a-data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cloudOpened := false
+	src := New(Options{
+		Config:      cfg,
+		Credentials: credentials.NewMemoryStore(),
+		CloudTracksProvider: func(context.Context, bool) ([]NativeCloudTrack, error) {
+			return []NativeCloudTrack{
+				{AccountID: "acc-1", CloudID: 55, Title: "Matched Hit", Artist: "Band", Album: "Album A", Format: "m4a", MatchStatus: 2},
+			}, nil
+		},
+		CloudTrackOpener: func(context.Context, string, uint32, string) (nativemedia.Object, error) {
+			cloudOpened = true
+			return nil, nativemedia.Refuse(model.ImportRefusalNoPlayRights, "protected")
+		},
+	})
+	localTrack := LocalTrack{
+		ID:        "loc-1",
+		Title:     "Matched Hit",
+		Artist:    "Band",
+		Album:     "Album A",
+		FilePath:  localPath,
+		Extension: "m4a",
+		SizeBytes: 14,
+	}
+	src.mu.Lock()
+	src.local = &LocalLibrary{Tracks: []LocalTrack{localTrack}}
+	src.localIndex = map[string]LocalTrack{"loc-1": localTrack}
+	src.localByFullMeta = map[string]LocalTrack{trackFullMetaKey(localTrack.Title, localTrack.Artist, localTrack.Album): localTrack}
+	src.localByTitleArt = map[string]LocalTrack{trackTitleArtKey(localTrack.Title, localTrack.Artist): localTrack}
+	src.localLoaded = time.Now()
+	src.mu.Unlock()
+
+	var resolved struct {
+		Kind  string `json:"kind"`
+		Media struct {
+			Ref string `json:"ref"`
+		} `json:"media"`
+	}
+	if err := src.Call(context.Background(), "media.resolve", map[string]any{
+		"track_id": "daap:acc-1:55",
+		"purpose":  "preview",
+	}, &resolved); err != nil {
+		t.Fatal(err)
+	}
+	if resolved.Kind != "media" || resolved.Media.Ref != "local:loc-1" {
+		t.Fatalf("expected local ref override, got %+v", resolved)
+	}
+
+	obj, err := src.Open(context.Background(), nativemedia.OpenRequest{
+		Backend: BackendName,
+		Ref:     "daap:acc-1:55",
+		Purpose: "preview",
+	})
+	if err != nil {
+		t.Fatalf("Open daap with local match: %v", err)
+	}
+	_ = obj.Close()
+	if cloudOpened {
+		t.Fatal("expected local unencrypted file to be opened instead of cloud opener")
+	}
+}

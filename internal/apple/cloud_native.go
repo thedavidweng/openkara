@@ -466,7 +466,20 @@ func parseMusicLibraryPlist(raw []byte) (musicLibraryDownload, error) {
 }
 
 func looksEncryptedFairPlay(head []byte) bool {
-	return bytes.Contains(head, []byte("sinf")) && bytes.Contains(head, []byte("enca"))
+	if !bytes.Contains(head, []byte("sinf")) {
+		return false
+	}
+	return bytes.Contains(head, []byte("enca")) ||
+		bytes.Contains(head, []byte("drms")) ||
+		bytes.Contains(head, []byte("drmi"))
+}
+
+func looksProtectedContentType(contentType string) bool {
+	ct := strings.ToLower(strings.TrimSpace(contentType))
+	if semi := strings.IndexByte(ct, ';'); semi >= 0 {
+		ct = strings.TrimSpace(ct[:semi])
+	}
+	return ct == "audio/x-m4p" || ct == "audio/m4p" || ct == "video/x-m4v" || ct == "video/m4v"
 }
 
 func looksNonAudioMarkup(head []byte) bool {
@@ -554,7 +567,7 @@ func (p *Provider) OpenCloudTrack(ctx context.Context, accountID string, cloudID
 		ext = dl.FileExtension
 	}
 	if ext == "m4p" || ext == "m4v" {
-		return nil, nativemedia.Refuse(model.ImportRefusalNoPlayRights, "Protected FairPlay audio cannot play through the unencrypted iTunes Library path.")
+		return nil, nativemedia.Refuse(model.ImportRefusalNoPlayRights, "This iCloud track is FairPlay-protected. Download it in Music to play the local file.")
 	}
 
 	// Open the CDN audio stream without Store account cookies or tokens.
@@ -585,6 +598,11 @@ func (p *Provider) OpenCloudTrack(ctx context.Context, accountID string, cloudID
 		cancelStream()
 		return nil, nativemedia.Refuse(model.ImportRefusalUnavailable, fmt.Sprintf("iTunes cloud media returned HTTP %d.", resp.StatusCode))
 	}
+	if looksProtectedContentType(resp.Header.Get("Content-Type")) {
+		_ = resp.Body.Close()
+		cancelStream()
+		return nil, nativemedia.Refuse(model.ImportRefusalNoPlayRights, "This iCloud track is FairPlay-protected. Download it in Music to play the local file.")
+	}
 
 	// Eagerly inspect the leading bytes so protected FairPlay streams or
 	// non-audio responses fail closed before playback begins.
@@ -609,7 +627,7 @@ func (p *Provider) OpenCloudTrack(ctx context.Context, accountID string, cloudID
 	if looksEncryptedFairPlay(head) {
 		_ = resp.Body.Close()
 		cancelStream()
-		return nil, nativemedia.Refuse(model.ImportRefusalNoPlayRights, "Protected FairPlay audio cannot play through the unencrypted iTunes Library path.")
+		return nil, nativemedia.Refuse(model.ImportRefusalNoPlayRights, "This iCloud track is FairPlay-protected. Download it in Music to play the local file.")
 	}
 
 	headEOF := errors.Is(headErr, io.EOF) || errors.Is(headErr, io.ErrUnexpectedEOF)

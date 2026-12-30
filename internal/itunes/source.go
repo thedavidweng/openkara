@@ -118,6 +118,8 @@ type Source struct {
 	localLoaded     time.Time
 	localIndex      map[string]LocalTrack
 	localCloudIndex map[string]LocalTrack
+	localByFullMeta map[string]LocalTrack
+	localByTitleArt map[string]LocalTrack
 	daapTracks      []NativeCloudTrack
 	daapIndex       map[string]NativeCloudTrack
 	daapByFullMeta  map[string]NativeCloudTrack
@@ -184,6 +186,8 @@ func New(opts Options) *Source {
 		enabled:                     enabled,
 		localIndex:                  map[string]LocalTrack{},
 		localCloudIndex:             map[string]LocalTrack{},
+		localByFullMeta:             map[string]LocalTrack{},
+		localByTitleArt:             map[string]LocalTrack{},
 		daapIndex:                   map[string]NativeCloudTrack{},
 		daapByFullMeta:              map[string]NativeCloudTrack{},
 		daapByTitleArt:              map[string]NativeCloudTrack{},
@@ -688,8 +692,18 @@ func (s *Source) ensureLocalLibrary(ctx context.Context) (*LocalLibrary, error) 
 		lib = &LocalLibrary{}
 	}
 	idx := make(map[string]LocalTrack, len(lib.Tracks))
+	byFull := make(map[string]LocalTrack, len(lib.Tracks))
+	byTA := make(map[string]LocalTrack, len(lib.Tracks))
 	for _, tr := range lib.Tracks {
 		idx[tr.ID] = tr
+		fk := trackFullMetaKey(tr.Title, tr.Artist, tr.Album)
+		if _, exists := byFull[fk]; !exists {
+			byFull[fk] = tr
+		}
+		tk := trackTitleArtKey(tr.Title, tr.Artist)
+		if _, exists := byTA[tk]; !exists {
+			byTA[tk] = tr
+		}
 	}
 	cloudIdx := make(map[string]LocalTrack, len(lib.CloudItems))
 	for _, tr := range lib.CloudItems {
@@ -699,9 +713,38 @@ func (s *Source) ensureLocalLibrary(ctx context.Context) (*LocalLibrary, error) 
 	s.local = lib
 	s.localIndex = idx
 	s.localCloudIndex = cloudIdx
+	s.localByFullMeta = byFull
+	s.localByTitleArt = byTA
 	s.localLoaded = time.Now()
 	s.mu.Unlock()
 	return lib, nil
+}
+
+// findLocalMatch returns an unencrypted local iTunes file matching the given
+// cloud track's metadata when present on disk, so downloaded Matched/Purchased
+// songs play directly without touching FairPlay-wrapped cloud downloads.
+func (s *Source) findLocalMatch(ctx context.Context, title, artist, album string) (LocalTrack, bool) {
+	if strings.TrimSpace(title) == "" {
+		return LocalTrack{}, false
+	}
+	if _, err := s.ensureLocalLibrary(ctx); err != nil {
+		return LocalTrack{}, false
+	}
+	s.mu.Lock()
+	byFull := s.localByFullMeta
+	byTA := s.localByTitleArt
+	s.mu.Unlock()
+	if tr, ok := byFull[trackFullMetaKey(title, artist, album)]; ok && tr.FilePath != "" {
+		if _, err := os.Stat(tr.FilePath); err == nil {
+			return tr, true
+		}
+	}
+	if tr, ok := byTA[trackTitleArtKey(title, artist)]; ok && tr.FilePath != "" {
+		if _, err := os.Stat(tr.FilePath); err == nil {
+			return tr, true
+		}
+	}
+	return LocalTrack{}, false
 }
 
 type resolvedPlaylistEntry struct {
@@ -1543,21 +1586,43 @@ func (s *Source) handleMediaResolve(ctx context.Context, trackID, purpose, quali
 		if !ok {
 			return map[string]any{"kind": "refusal", "refusal": map[string]any{"reason": "unavailable", "message": "This iTunes cloud track is no longer available."}}, nil
 		}
-		ext := tr.Format
+		if local, found := s.findLocalMatch(ctx, tr.Title, tr.Artist, tr.Album); found {
+			info := supportedLocalExtensions[local.Extension]
+			media := map[string]any{
+				"backend":        BackendName,
+				"ref":            "local:" + local.ID,
+				"content_type":   info.contentType,
+				"file_extension": local.Extension,
+				"codec":          info.codec,
+			}
+			if local.DurationMS > 0 {
+				media["duration_ms"] = local.DurationMS
+			}
+			if local.SizeBytes > 0 {
+				media["size_bytes"] = local.SizeBytes
+			}
+			if quality != "" {
+				media["quality"] = quality
+			}
+			return map[string]any{"kind": "media", "media": media}, nil
+		}
+		ext := strings.ToLower(strings.TrimSpace(tr.Format))
 		if ext == "" || ext == "mp4" || ext == "aac" {
 			ext = "m4a"
+		}
+		contentType := "audio/mp4"
+		codec := "aac"
+		if info, known := supportedLocalExtensions[ext]; known {
+			contentType = info.contentType
+			codec = info.codec
 		}
 		media := map[string]any{
 			"backend":        BackendName,
 			"ref":            "daap:" + key,
 			"account_id":     tr.AccountID,
-			"content_type":   "audio/mp4",
+			"content_type":   contentType,
 			"file_extension": ext,
-			"codec":          "aac",
-		}
-		if ext == "mp3" {
-			media["content_type"] = "audio/mpeg"
-			media["codec"] = "mp3"
+			"codec":          codec,
 		}
 		if tr.DurationMS > 0 {
 			media["duration_ms"] = uint64(tr.DurationMS)
@@ -1750,9 +1815,6 @@ func (s *Source) Open(ctx context.Context, req nativemedia.OpenRequest) (nativem
 			SizeBytes:     int64(tr.SizeBytes),
 		})
 	case strings.HasPrefix(req.Ref, "daap:"):
-		if s.cloudTrackOpener == nil {
-			return nil, nativemedia.Refuse(model.ImportRefusalSignInRequired, "Sign in with an Apple account in Settings to play iCloud Music Library tracks.")
-		}
 		key := strings.TrimPrefix(req.Ref, "daap:")
 		accountID, idStr, ok := strings.Cut(key, ":")
 		cloudID64, parseErr := strconv.ParseUint(idStr, 10, 32)
@@ -1763,6 +1825,22 @@ func (s *Source) Open(ctx context.Context, req nativemedia.OpenRequest) (nativem
 		s.mu.Lock()
 		tr := s.daapIndex[key]
 		s.mu.Unlock()
+		if local, found := s.findLocalMatch(ctx, tr.Title, tr.Artist, tr.Album); found {
+			if file, err := os.Open(local.FilePath); err == nil {
+				info := supportedLocalExtensions[local.Extension]
+				return nativemedia.NewFileObject(file, nativemedia.Meta{
+					ContentType:   info.contentType,
+					FileExtension: local.Extension,
+					Codec:         info.codec,
+					Quality:       req.Quality,
+					DurationMS:    local.DurationMS,
+					SizeBytes:     int64(local.SizeBytes),
+				})
+			}
+		}
+		if s.cloudTrackOpener == nil {
+			return nil, nativemedia.Refuse(model.ImportRefusalSignInRequired, "Sign in with an Apple account in Settings to play iCloud Music Library tracks.")
+		}
 		return s.cloudTrackOpener(ctx, accountID, uint32(cloudID64), tr.Format)
 	case strings.HasPrefix(req.Ref, "cloud:"):
 		libID := strings.TrimPrefix(req.Ref, "cloud:")

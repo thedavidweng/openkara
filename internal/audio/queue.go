@@ -614,6 +614,10 @@ func (e *Engine) decodeNativeStreamingPreview(ctx context.Context, preview model
 		Quality:   preview.Native.Quality,
 	})
 	if err != nil {
+		var refusal *nativemedia.RefusalError
+		if errors.As(err, &refusal) {
+			return nil, refusal
+		}
 		return nil, fmt.Errorf("open native streaming preview: %w", err)
 	}
 	hintDurationMS := uint64(0)
