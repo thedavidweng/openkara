@@ -457,6 +457,86 @@ async function main() {
     const bounds = await sheet.boundingBox();
     if (bounds.x < 0 || bounds.y < 0 || bounds.x + bounds.width > 320 || bounds.y + bounds.height > 568) throw Error();
     if (await pocket.evaluate(faintText)) throw Error();
+    step = "check control contrast";
+    const checkControlContrast = async () => {
+      const ok = await pocket.evaluate(() => {
+        const parse = (color) => {
+          const probe = document.createElement("span");
+          probe.style.color = color;
+          document.body.append(probe);
+          const resolved = getComputedStyle(probe).color;
+          probe.remove();
+          const [r, g, b, a = 1] = resolved.match(/[\d.]+/g).map(Number);
+          return [r, g, b, a];
+        };
+        const over = ([r, g, b, a], under) => [r, g, b].map((v, i) => v * a + under[i] * (1 - a));
+        const luminance = (rgb) => rgb.map((v) => v / 255)
+          .map((v) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+          .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+        const ratio = (a, b) => {
+          const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+          return (light + 0.05) / (dark + 0.05);
+        };
+        const root = getComputedStyle(document.documentElement);
+        const surface = parse(root.getPropertyValue("--surface").trim());
+        const raised = parse(root.getPropertyValue("--raised").trim());
+        const segment = parse(root.getPropertyValue("--segment").trim());
+        const controlBorder = parse(root.getPropertyValue("--control-border").trim());
+        const controlTrack = parse(root.getPropertyValue("--control-track").trim());
+        const white = [255, 255, 255];
+        if (controlBorder.slice(0, 3).join(",") !== "108,108,117") return false;
+        if (controlTrack.slice(0, 3).join(",") !== "108,108,117") return false;
+        if (segment.slice(0, 3).join(",") !== "58,58,64") return false;
+        // Segmented tabs: border, track, active pill, active & inactive text.
+        const seg = document.querySelector(".seg");
+        const segStyle = getComputedStyle(seg);
+        const segBg = over(parse(segStyle.backgroundColor), surface);
+        const segBorder = over(parse(segStyle.borderTopColor), surface);
+        const segPill = over(parse(getComputedStyle(seg, "::before").backgroundColor), segBg);
+        const activeTab = seg.querySelector("button[aria-current]");
+        const inactiveTab = seg.querySelector("button:not([aria-current])");
+        if (ratio(segBorder, surface) < 3) return false;
+        if (ratio(segPill, segBg) < 3) return false;
+        if (ratio(parse(getComputedStyle(activeTab).color), segPill) < 4.5) return false;
+        if (ratio(parse(getComputedStyle(inactiveTab).color), segBg) < 4.5) return false;
+        // Sound sheet sliders (currently open): #volume on --raised, #vocals on --surface.
+        for (const [id, bg] of [["volume", raised], ["vocals", surface], ["accompaniment", surface], ["seek", surface], ["mic-gain", raised], ["mic-reverb", raised]]) {
+          const track = over(parse(getComputedStyle(document.getElementById(id)).getPropertyValue("--track").trim()), bg);
+          if (ratio(track, bg) < 3 || ratio(white, track) < 3) return false;
+        }
+        // Progress bars (.line) on --raised and --surface.
+        const lineBg = over(parse(getComputedStyle(document.querySelector("#queue-now .line")).backgroundColor), raised);
+        if (ratio(lineBg, raised) < 3 || ratio(lineBg, surface) < 3) return false;
+        // Fields (.field and .name-field) and outline buttons (.pill.outline).
+        for (const selector of ["#panel-browse .field", "#request-sheet .name-field", "#request-next.pill.outline"]) {
+          const border = over(parse(getComputedStyle(document.querySelector(selector)).borderTopColor), raised);
+          if (ratio(border, raised) < 3 || ratio(border, surface) < 3) return false;
+        }
+        // Unselected filter chip (.chip span).
+        const chipSpan = document.querySelector("#source-chips .chip input:not(:checked) + span");
+        if (!chipSpan) return false;
+        const chipBorder = over(parse(getComputedStyle(chipSpan).borderTopColor), surface);
+        if (ratio(chipBorder, surface) < 3) return false;
+        // Switch OFF track (.switch-row input).
+        const sw = document.getElementById("pop-filter");
+        const wasChecked = sw.checked;
+        sw.style.transition = "none";
+        sw.checked = false;
+        const swBg = over(parse(getComputedStyle(sw).backgroundColor), raised);
+        sw.checked = wasChecked;
+        sw.style.transition = "";
+        if (ratio(swBg, raised) < 3 || ratio(white, swBg) < 3) return false;
+        // Dragging item stays on --segment.
+        const item = document.querySelector("#queue-list .item");
+        item.classList.add("dragging");
+        const dragBg = parse(getComputedStyle(item).backgroundColor);
+        item.classList.remove("dragging");
+        if (dragBg.slice(0, 3).join(",") !== segment.slice(0, 3).join(",")) return false;
+        return true;
+      });
+      if (!ok) throw Error();
+    };
+    await checkControlContrast();
     step = "show ended session";
     await fresh.clearCookies();
     await phone.reload();
