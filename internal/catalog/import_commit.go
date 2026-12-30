@@ -73,7 +73,8 @@ func (s *Service) replaceExistingSong(ctx context.Context, job *importJob, track
 			query string
 			args  []any
 		}{
-			{`INSERT OR REPLACE INTO lyrics(song_hash,lrc,source,offset_ms,fetched_at,word_timed_checked_at) SELECT ?,lrc,source,offset_ms,fetched_at,word_timed_checked_at FROM lyrics WHERE song_hash=?`, []any{newID, oldID}},
+			{`INSERT OR REPLACE INTO lyrics(song_hash,lrc,source,offset_ms,fetched_at,word_timed_checked_at,pinned) SELECT ?,lrc,source,offset_ms,fetched_at,word_timed_checked_at,pinned FROM lyrics WHERE song_hash=?`, []any{newID, oldID}},
+			{`INSERT OR REPLACE INTO lyrics_candidates(song_hash,source,lrc,timing,offset_ms,fetched_at) SELECT ?,source,lrc,timing,offset_ms,fetched_at FROM lyrics_candidates WHERE song_hash=?`, []any{newID, oldID}},
 			{`UPDATE OR IGNORE playlist_songs SET song_hash=? WHERE song_hash=?`, []any{newID, oldID}},
 			{`DELETE FROM playlist_songs WHERE song_hash=?`, []any{oldID}},
 			{`DELETE FROM stems WHERE song_hash=?`, []any{oldID}},
@@ -313,7 +314,7 @@ func (s *Service) finishCommittedBatch(ctx context.Context, job *importJob, comm
 				// so a streaming import does not silently lose singable text.
 				if strings.TrimSpace(item.lyricsRaw) != "" && lyricslib.AcceptsAsTimed(lyricSource, item.lyricsRaw) {
 					_, _ = tx.ExecContext(commitCtx, `INSERT OR REPLACE INTO lyrics(song_hash,lrc,source,offset_ms,fetched_at,word_timed_checked_at)
-						SELECT ?,?,?,?,?,NULL WHERE NOT EXISTS (SELECT 1 FROM lyrics WHERE song_hash=? AND (source IN ('manual','manual_ttml','manual_lys') OR source LIKE 'sidecar%'))`,
+						SELECT ?,?,?,?,?,NULL WHERE NOT EXISTS (SELECT 1 FROM lyrics WHERE song_hash=? AND (pinned=1 OR source IN ('manual','manual_ttml','manual_lys') OR source LIKE 'sidecar%'))`,
 						item.songID, item.lyricsRaw, string(lyricSource), lyricslib.OffsetMSForRaw(item.lyricsRaw), now, item.songID)
 				}
 			}

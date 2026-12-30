@@ -366,7 +366,18 @@
     "importFile": "Songtekstbestand importeren…",
     "pageIndicator": "Pagina {{page}} / {{pages}}",
     "parseError": "Deze songtekst kan niet worden verwerkt. Controleer de timingtags en probeer het opnieuw.",
-    "moveControls": "Songtekstbediening verplaatsen"
+    "moveControls": "Songtekstbediening verplaatsen",
+    "sourceTooltip": "Songtekstbron",
+    "sourceAutomatic": "Automatisch",
+    "sourceEmbedded": "Nummerbestand",
+    "sourceFile": "Songtekstbestand",
+    "sourceManual": "Jouw bewerkingen",
+    "sourceStreaming": "Streamingbron",
+    "timing_word": "Per woord",
+    "timing_line": "Per regel",
+    "timing_plain": "Platte tekst",
+    "sourceChecking": "Bronnen controleren…",
+    "sourceFailed": "Kan {{sources}} niet bereiken. Open deze lijst opnieuw om het nog eens te proberen."
   },
   "songEdit": {
     "title": "Nummerinfo bewerken",
@@ -966,6 +977,20 @@
       "description": "Zet een muziek- of videobron aan. Beide blijven uit tot je ze kiest.",
       "youtube": "YouTube",
       "youtubeDescription": "Plak een openbare video- of afspeellijstlink in de wachtrij. OpenKara downloadt geen YouTube-audio."
+    },
+    "lyricsSources": {
+      "label": "Songtekstbronnen",
+      "description": "Songteksten met timing per woord worden eerst gebruikt, dan per regel, dan platte tekst. Deze volgorde beslist tussen songteksten met dezelfde timing.",
+      "streaming": "Streamingbron",
+      "position": "{{name}}, {{position}} van {{total}}",
+      "moveUp": "{{name}} omhoog",
+      "moveDown": "{{name}} omlaag",
+      "getKey": "API-sleutel aanvragen",
+      "addKey": "API-sleutel toevoegen…",
+      "changeKey": "API-sleutel wijzigen…",
+      "removeKey": "API-sleutel verwijderen",
+      "keyTitle": "Musixmatch-API-sleutel",
+      "keyMessage": "Plak de API-sleutel van je Musixmatch-ontwikkelaarsaccount."
     },
     "pagesLabel": "Voorkeurensecties",
     "pages": {

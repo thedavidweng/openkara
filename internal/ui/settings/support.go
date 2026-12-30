@@ -226,6 +226,7 @@ type confirmRequest struct {
 type inputRequest struct {
 	title, message, value, placeholder, submitLabel string
 	expectedValue, mismatchHint                     string
+	linkLabel, linkURL                              string
 	onSubmit                                        func(string)
 }
 
@@ -258,6 +259,9 @@ func localInputDialog(store *appstate.Store, signal *ui.Signal[*inputRequest]) {
 		ui.Text(request.title).Style(style.FontSize(15), style.FontWeight(style.Semibold))
 		if request.message != "" {
 			ui.Text(request.message).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.3))
+		}
+		if request.linkURL != "" {
+			ui.Link(request.linkLabel, request.linkURL).Style(style.FontSize(12))
 		}
 		value := ui.NewSignal(request.value)
 		canSubmit := func() bool {

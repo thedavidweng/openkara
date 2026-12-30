@@ -645,7 +645,7 @@ func TestOpenMovesDatabaseCoverArtToFiles(t *testing.T) {
 			t.Fatalf("%s: %v", query, err)
 		}
 	}
-	if version != 9 || blobData != 0 || legacyShells != 2 || free != 0 || autoVacuum != 1 {
+	if version != 10 || blobData != 0 || legacyShells != 2 || free != 0 || autoVacuum != 1 {
 		t.Fatalf("migrated database: version=%d blobData=%d shells=%d free=%d auto_vacuum=%d", version, blobData, legacyShells, free, autoVacuum)
 	}
 	var legacyCover sql.NullString

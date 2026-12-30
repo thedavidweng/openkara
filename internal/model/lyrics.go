@@ -43,6 +43,7 @@ const (
 	LyricsSourceLRCAPI      LyricsSource = "lrc_api"
 	LyricsSourceLRCAPITTML  LyricsSource = "lrc_api_ttml"
 	LyricsSourceAMLL        LyricsSource = "amll"
+	LyricsSourceMusixmatch  LyricsSource = "musixmatch"
 	LyricsSourceEmbedded    LyricsSource = "embedded"
 	LyricsSourceSidecar     LyricsSource = "sidecar"
 	LyricsSourceSidecarTTML LyricsSource = "sidecar_ttml"
@@ -63,6 +64,32 @@ const (
 	LyricsTimingLine  LyricsTimingKind = "line"
 	LyricsTimingPlain LyricsTimingKind = "plain"
 )
+
+// Level orders timing kinds from plain text up to word timing.
+func (k LyricsTimingKind) Level() int {
+	switch k {
+	case LyricsTimingWord:
+		return 2
+	case LyricsTimingLine:
+		return 1
+	}
+	return 0
+}
+
+// LyricsOption is one source's lyrics for a song.
+type LyricsOption struct {
+	Source  LyricsSource
+	Timing  LyricsTimingKind
+	Current bool
+}
+
+type LyricsOptions struct {
+	Options []LyricsOption
+	// Automatic is false when the current lyrics are the user's own choice.
+	Automatic bool
+	// Failed lists the online sources that a refresh could not reach.
+	Failed []string
+}
 
 type LyricsDocument struct {
 	SongID   string

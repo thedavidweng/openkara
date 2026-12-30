@@ -282,7 +282,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		MaterializeStem:   remoteSvc.MaterializeStem,
 		QueueStemDelete:   remoteSvc.QueueStemObjectDeletion,
 	})
-	rt.lyrics = &LyricsService{config: cfg, catalog: catalogSvc, onMutation: func(libraryID *string) {
+	rt.lyrics = &LyricsService{config: cfg, catalog: catalogSvc, credentials: store, onMutation: func(libraryID *string) {
 		if libraryID != nil {
 			remoteSvc.MarkDirty(*libraryID)
 		}
@@ -563,16 +563,17 @@ func decodeZipPCM(archive *zip.Reader, song model.Song) (audio.PCM, error) {
 }
 
 type LyricsService struct {
-	config     *config.Manager
-	catalog    *catalog.Service
-	onUpdate   func(lyrics.Update)
-	onMutation func(libraryID *string)
-	mu         sync.Mutex
-	key        string
-	versionKey string
-	svc        *lyrics.Service
-	generation uint64
-	closed     bool
+	config      *config.Manager
+	catalog     *catalog.Service
+	credentials credentials.Store
+	onUpdate    func(lyrics.Update)
+	onMutation  func(libraryID *string)
+	mu          sync.Mutex
+	key         string
+	versionKey  string
+	svc         *lyrics.Service
+	generation  uint64
+	closed      bool
 }
 
 type streamingLyricsFetcher struct {
@@ -591,7 +592,8 @@ func emptyLyricsDocument(songID string) model.LyricsDocument {
 	return model.LyricsDocument{SongID: songID, Lines: []model.LyricLine{}, Timing: model.LyricsTimingPlain}
 }
 
-func previewLyricsDocument(ctx context.Context, catalogSvc *catalog.Service, songID string) (model.LyricsDocument, bool) {
+func (d *LyricsService) previewLyricsDocument(ctx context.Context, songID string) (model.LyricsDocument, bool) {
+	catalogSvc := d.catalog
 	sourceID, remoteTrackID, ok := model.ParseStreamingQueueID(songID)
 	if !ok || catalogSvc == nil {
 		return model.LyricsDocument{}, ok
@@ -608,8 +610,57 @@ func previewLyricsDocument(ctx context.Context, catalogSvc *catalog.Service, son
 		seconds := *track.DurationMS / 1000
 		query.DurationSeconds = &seconds
 	}
-	fetcher := streamingLyricsFetcher{catalog: catalogSvc, sourceID: sourceID, remoteTrackID: remoteTrackID}
-	return lyrics.FetchPreviewDocument(ctx, songID, query, fetcher), true
+	opts := d.sourceOptions()
+	opts.TrackFetcher = streamingLyricsFetcher{catalog: catalogSvc, sourceID: sourceID, remoteTrackID: remoteTrackID}
+	return lyrics.FetchPreviewDocument(ctx, songID, query, opts), true
+}
+
+const (
+	musixmatchCredentialService = "openkara-musixmatch"
+	musixmatchCredentialAccount = "api-key"
+)
+
+// sourceOptions reads the settings and the key on each lookup, so a change
+// applies without reopening the library.
+func (d *LyricsService) sourceOptions() lyrics.Options {
+	return lyrics.Options{
+		Sources: func() []string {
+			if d.config == nil {
+				return lyrics.DefaultSourceOrder
+			}
+			cfg := d.config.Config()
+			return cfg.EnabledLyricsSources()
+		},
+		MusixmatchKey: func() string {
+			key, _ := d.MusixmatchKey()
+			return key
+		},
+	}
+}
+
+// MusixmatchKey returns "" without an error when no key is stored.
+func (d *LyricsService) MusixmatchKey() (string, error) {
+	if d.credentials == nil {
+		return "", nil
+	}
+	key, err := d.credentials.Get(musixmatchCredentialService, musixmatchCredentialAccount)
+	if errors.Is(err, credentials.ErrNotFound) {
+		return "", nil
+	}
+	return strings.TrimSpace(key), err
+}
+
+func (d *LyricsService) SetMusixmatchKey(key string) error {
+	if d.credentials == nil {
+		return errors.New("credential storage is unavailable")
+	}
+	if key = strings.TrimSpace(key); key != "" {
+		return d.credentials.Set(musixmatchCredentialService, musixmatchCredentialAccount, key)
+	}
+	if err := d.credentials.Delete(musixmatchCredentialService, musixmatchCredentialAccount); err != nil && !errors.Is(err, credentials.ErrNotFound) {
+		return err
+	}
+	return nil
 }
 
 func (d *LyricsService) configuredKey() string {
@@ -652,11 +703,14 @@ func (d *LyricsService) active() (*lyrics.Service, error) {
 	if d.svc != nil {
 		_ = d.svc.Close()
 	}
-	svc, err := lyrics.New(lyrics.Options{DBPath: key, LibraryRoot: root, OnUpdate: d.onUpdate, OnMutation: func() {
+	opts := d.sourceOptions()
+	opts.DBPath, opts.LibraryRoot, opts.OnUpdate = key, root, d.onUpdate
+	opts.OnMutation = func() {
 		if d.onMutation != nil {
 			d.onMutation(libraryID)
 		}
-	}})
+	}
+	svc, err := lyrics.New(opts)
 	if err != nil {
 		return nil, err
 	}
@@ -737,7 +791,7 @@ func (d *LyricsService) withErr(fn func(*lyrics.Service) error) error {
 }
 
 func (d *LyricsService) Lyrics(ctx context.Context, songID string, pos *uint64) (model.LyricsDocument, error) {
-	if doc, preview := previewLyricsDocument(ctx, d.catalog, songID); preview {
+	if doc, preview := d.previewLyricsDocument(ctx, songID); preview {
 		return doc, nil
 	}
 	return withLyrics(d, func(svc *lyrics.Service) (model.LyricsDocument, error) { return svc.Lyrics(ctx, songID, pos) })
@@ -756,6 +810,18 @@ func (d *LyricsService) Import(ctx context.Context, songID, sourcePath string) e
 }
 func (d *LyricsService) ExtractEmbedded(ctx context.Context, songID string) (model.LyricsDocument, error) {
 	return withLyrics(d, func(svc *lyrics.Service) (model.LyricsDocument, error) { return svc.ExtractEmbedded(ctx, songID) })
+}
+func (d *LyricsService) SourceOptions(ctx context.Context, songID string) (model.LyricsOptions, error) {
+	return withLyrics(d, func(svc *lyrics.Service) (model.LyricsOptions, error) { return svc.SourceOptions(ctx, songID) })
+}
+func (d *LyricsService) RefreshSourceOptions(ctx context.Context, songID string) (model.LyricsOptions, error) {
+	return withLyrics(d, func(svc *lyrics.Service) (model.LyricsOptions, error) { return svc.RefreshSourceOptions(ctx, songID) })
+}
+func (d *LyricsService) UseSource(ctx context.Context, songID string, source model.LyricsSource) (model.LyricsDocument, error) {
+	return withLyrics(d, func(svc *lyrics.Service) (model.LyricsDocument, error) { return svc.UseSource(ctx, songID, source) })
+}
+func (d *LyricsService) SourcesChanged(ctx context.Context) error {
+	return d.withErr(func(svc *lyrics.Service) error { return svc.SourcesChanged(ctx) })
 }
 func (d *LyricsService) Delete(ctx context.Context, songID string) error {
 	return d.withErr(func(svc *lyrics.Service) error { return svc.Delete(ctx, songID) })

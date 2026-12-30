@@ -365,7 +365,18 @@
     "importFile": "นำเข้าไฟล์เนื้อเพลง…",
     "pageIndicator": "หน้า {{page}} / {{pages}}",
     "parseError": "ไม่สามารถวิเคราะห์เนื้อเพลงนี้ได้ ตรวจสอบแท็กเวลาแล้วลองอีกครั้ง",
-    "moveControls": "ย้ายแถบควบคุมเนื้อเพลง"
+    "moveControls": "ย้ายแถบควบคุมเนื้อเพลง",
+    "sourceTooltip": "แหล่งเนื้อเพลง",
+    "sourceAutomatic": "อัตโนมัติ",
+    "sourceEmbedded": "ไฟล์เพลง",
+    "sourceFile": "ไฟล์เนื้อเพลง",
+    "sourceManual": "การแก้ไขของคุณ",
+    "sourceStreaming": "แหล่งสตรีมมิง",
+    "timing_word": "ตรงทีละคำ",
+    "timing_line": "ตรงทีละบรรทัด",
+    "timing_plain": "ข้อความธรรมดา",
+    "sourceChecking": "กำลังตรวจสอบแหล่ง…",
+    "sourceFailed": "เชื่อมต่อ {{sources}} ไม่ได้ เปิดรายการนี้อีกครั้งเพื่อลองใหม่"
   },
   "songEdit": {
     "title": "แก้ไขข้อมูลเพลง",
@@ -964,6 +975,20 @@
       "description": "เปิดแหล่งเพลงหรือวิดีโอ ทั้งสองจะปิดอยู่จนกว่าคุณจะเลือก",
       "youtube": "YouTube",
       "youtubeDescription": "วางลิงก์วิดีโอหรือเพลย์ลิสต์สาธารณะลงในคิว OpenKara ไม่ดาวน์โหลดเสียง YouTube"
+    },
+    "lyricsSources": {
+      "label": "แหล่งเนื้อเพลง",
+      "description": "ใช้เนื้อเพลงที่ตรงเวลาทีละคำก่อน ตามด้วยทีละบรรทัด แล้วจึงเป็นข้อความธรรมดา ลำดับนี้ใช้เลือกระหว่างเนื้อเพลงที่มีความละเอียดของเวลาเท่ากัน",
+      "streaming": "แหล่งสตรีมมิง",
+      "position": "{{name}} ลำดับที่ {{position}} จาก {{total}}",
+      "moveUp": "เลื่อน {{name}} ขึ้น",
+      "moveDown": "เลื่อน {{name}} ลง",
+      "getKey": "รับคีย์ API",
+      "addKey": "เพิ่มคีย์ API…",
+      "changeKey": "เปลี่ยนคีย์ API…",
+      "removeKey": "ลบคีย์ API",
+      "keyTitle": "คีย์ API ของ Musixmatch",
+      "keyMessage": "วางคีย์ API จากบัญชีนักพัฒนา Musixmatch ของคุณ"
     },
     "pagesLabel": "หมวดการตั้งค่า",
     "pages": {

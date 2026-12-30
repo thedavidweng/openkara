@@ -367,7 +367,18 @@
     "importFile": "Importa file del testo…",
     "pageIndicator": "Pagina {{page}} di {{pages}}",
     "parseError": "Impossibile analizzare questo testo. Controlla i tag temporali e riprova.",
-    "moveControls": "Sposta i controlli del testo"
+    "moveControls": "Sposta i controlli del testo",
+    "sourceTooltip": "Origine del testo",
+    "sourceAutomatic": "Automatica",
+    "sourceEmbedded": "File del brano",
+    "sourceFile": "File del testo",
+    "sourceManual": "Le tue modifiche",
+    "sourceStreaming": "Origine streaming",
+    "timing_word": "Parola per parola",
+    "timing_line": "Riga per riga",
+    "timing_plain": "Solo testo",
+    "sourceChecking": "Controllo delle origini…",
+    "sourceFailed": "Impossibile raggiungere {{sources}}. Riapri questo elenco per riprovare."
   },
   "songEdit": {
     "title": "Modifica info brano",
@@ -968,6 +979,20 @@
       "description": "Attiva un’origine musicale o video. Entrambe restano disattivate finché non le scegli.",
       "youtube": "YouTube",
       "youtubeDescription": "Incolla un link pubblico di video o playlist nella coda. OpenKara non scarica l’audio di YouTube."
+    },
+    "lyricsSources": {
+      "label": "Origini dei testi",
+      "description": "Vengono usati prima i testi sincronizzati parola per parola, poi riga per riga, poi il solo testo. Questo ordine decide tra testi con la stessa sincronizzazione.",
+      "streaming": "Origine streaming",
+      "position": "{{name}}, {{position}} di {{total}}",
+      "moveUp": "Sposta {{name}} su",
+      "moveDown": "Sposta {{name}} giù",
+      "getKey": "Ottieni una chiave API",
+      "addKey": "Aggiungi chiave API…",
+      "changeKey": "Modifica chiave API…",
+      "removeKey": "Rimuovi chiave API",
+      "keyTitle": "Chiave API di Musixmatch",
+      "keyMessage": "Incolla la chiave API del tuo account sviluppatore Musixmatch."
     },
     "pagesLabel": "Sezioni delle preferenze",
     "pages": {

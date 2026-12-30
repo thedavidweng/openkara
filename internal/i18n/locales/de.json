@@ -366,7 +366,18 @@
     "importFile": "Songtextdatei importieren…",
     "pageIndicator": "Seite {{page}} von {{pages}}",
     "parseError": "Diese Liedtexte können nicht analysiert werden. Prüfe die Timing-Tags und versuche es erneut.",
-    "moveControls": "Liedtext-Steuerung verschieben"
+    "moveControls": "Liedtext-Steuerung verschieben",
+    "sourceTooltip": "Liedtextquelle",
+    "sourceAutomatic": "Automatisch",
+    "sourceEmbedded": "Songdatei",
+    "sourceFile": "Liedtextdatei",
+    "sourceManual": "Deine Änderungen",
+    "sourceStreaming": "Streaming-Quelle",
+    "timing_word": "Wortgenau",
+    "timing_line": "Zeilengenau",
+    "timing_plain": "Nur Text",
+    "sourceChecking": "Quellen werden geprüft…",
+    "sourceFailed": "{{sources}} nicht erreichbar. Öffne diese Liste erneut, um es noch einmal zu versuchen."
   },
   "songEdit": {
     "title": "Songinfos bearbeiten",
@@ -966,6 +977,20 @@
       "description": "Schalte eine Musik- oder Videoquelle ein. Beide bleiben aus, bis du sie wählst.",
       "youtube": "YouTube",
       "youtubeDescription": "Füge einen öffentlichen Video- oder Playlist-Link in die Warteschlange ein. OpenKara lädt kein YouTube-Audio herunter."
+    },
+    "lyricsSources": {
+      "label": "Liedtextquellen",
+      "description": "Wortgenaue Liedtexte werden zuerst verwendet, dann zeilengenaue, dann reiner Text. Diese Reihenfolge entscheidet zwischen gleich genauen Liedtexten.",
+      "streaming": "Streaming-Quelle",
+      "position": "{{name}}, {{position}} von {{total}}",
+      "moveUp": "{{name}} nach oben",
+      "moveDown": "{{name}} nach unten",
+      "getKey": "API-Schlüssel anfordern",
+      "addKey": "API-Schlüssel hinzufügen…",
+      "changeKey": "API-Schlüssel ändern…",
+      "removeKey": "API-Schlüssel entfernen",
+      "keyTitle": "Musixmatch-API-Schlüssel",
+      "keyMessage": "Füge den API-Schlüssel aus deinem Musixmatch-Entwicklerkonto ein."
     },
     "pagesLabel": "Bereiche der Einstellungen",
     "pages": {

@@ -367,7 +367,18 @@
     "importFile": "Importer un fichier de paroles…",
     "pageIndicator": "Page {{page}} sur {{pages}}",
     "parseError": "Ces paroles ne peuvent pas être analysées. Vérifie les balises de temps, puis réessaie.",
-    "moveControls": "Déplacer les commandes des paroles"
+    "moveControls": "Déplacer les commandes des paroles",
+    "sourceTooltip": "Source des paroles",
+    "sourceAutomatic": "Automatique",
+    "sourceEmbedded": "Fichier du morceau",
+    "sourceFile": "Fichier de paroles",
+    "sourceManual": "Vos modifications",
+    "sourceStreaming": "Source de streaming",
+    "timing_word": "Mot à mot",
+    "timing_line": "Ligne par ligne",
+    "timing_plain": "Texte brut",
+    "sourceChecking": "Vérification des sources…",
+    "sourceFailed": "Impossible de joindre {{sources}}. Rouvrez cette liste pour réessayer."
   },
   "songEdit": {
     "title": "Modifier les infos de la chanson",
@@ -968,6 +979,20 @@
       "description": "Activez une origine musicale ou vidéo. Les deux restent désactivées jusqu’à ce que vous les choisissiez.",
       "youtube": "YouTube",
       "youtubeDescription": "Collez un lien de vidéo ou de playlist publique dans la file. OpenKara ne télécharge pas l’audio YouTube."
+    },
+    "lyricsSources": {
+      "label": "Sources des paroles",
+      "description": "Les paroles synchronisées mot à mot sont utilisées en premier, puis ligne par ligne, puis le texte brut. Cet ordre départage les paroles de même précision.",
+      "streaming": "Source de streaming",
+      "position": "{{name}}, {{position}} sur {{total}}",
+      "moveUp": "Monter {{name}}",
+      "moveDown": "Descendre {{name}}",
+      "getKey": "Obtenir une clé API",
+      "addKey": "Ajouter une clé API…",
+      "changeKey": "Modifier la clé API…",
+      "removeKey": "Supprimer la clé API",
+      "keyTitle": "Clé API Musixmatch",
+      "keyMessage": "Collez la clé API de votre compte développeur Musixmatch."
     },
     "pagesLabel": "Sections des préférences",
     "pages": {

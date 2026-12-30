@@ -365,7 +365,18 @@
     "importFile": "匯入歌詞檔案…",
     "pageIndicator": "第 {{page}} 頁，共 {{pages}} 頁",
     "parseError": "無法解析這些歌詞。請檢查時間標籤，然後重試。",
-    "moveControls": "移動歌詞控制列"
+    "moveControls": "移動歌詞控制列",
+    "sourceTooltip": "歌詞來源",
+    "sourceAutomatic": "自動",
+    "sourceEmbedded": "歌曲檔案",
+    "sourceFile": "歌詞檔案",
+    "sourceManual": "你的編輯",
+    "sourceStreaming": "串流來源",
+    "timing_word": "逐字",
+    "timing_line": "逐行",
+    "timing_plain": "純文字",
+    "sourceChecking": "正在檢查各來源…",
+    "sourceFailed": "無法連線至 {{sources}}。重新打開此列表即可重試。"
   },
   "songEdit": {
     "title": "編輯歌曲資訊",
@@ -964,6 +975,20 @@
       "description": "開啟音樂或影片來源。未選擇前兩者都保持關閉。",
       "youtube": "YouTube",
       "youtubeDescription": "把公開影片或播放清單連結加入佇列。OpenKara 不會下載 YouTube 音訊。"
+    },
+    "lyricsSources": {
+      "label": "歌詞來源",
+      "description": "優先使用逐字歌詞，其次逐行，最後純文字。時間精細度相同時，依下列順序選擇。",
+      "streaming": "串流來源",
+      "position": "{{name}}，第 {{position}} 項，共 {{total}} 項",
+      "moveUp": "上移 {{name}}",
+      "moveDown": "下移 {{name}}",
+      "getKey": "取得 API 金鑰",
+      "addKey": "新增 API 金鑰…",
+      "changeKey": "更改 API 金鑰…",
+      "removeKey": "移除 API 金鑰",
+      "keyTitle": "Musixmatch API 金鑰",
+      "keyMessage": "貼上你的 Musixmatch 開發者帳號中的 API 金鑰。"
     },
     "pagesLabel": "偏好設定分區",
     "pages": {

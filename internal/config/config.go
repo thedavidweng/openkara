@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
 	"time"
 
@@ -127,6 +128,7 @@ type AppConfig struct {
 	ModelVariant                        *model.ModelVariant       `json:"model_variant,omitempty"`
 	LyricsFontStep                      *int8                     `json:"lyrics_font_step,omitempty"`
 	LyricsToolbarPosition               *LyricsToolbarPosition    `json:"lyrics_toolbar_position,omitempty"`
+	LyricsSources                       []LyricsSourcePreference  `json:"lyrics_sources,omitempty"`
 	ExecutionProvider                   *model.ExecutionProvider  `json:"execution_provider,omitempty"`
 	EqEnabled                           *bool                     `json:"eq_enabled,omitempty"`
 	EqGainsDB                           *[5]float32               `json:"eq_gains_db,omitempty"`
@@ -153,6 +155,17 @@ type AppConfig struct {
 	DismissedBanners                    []string                  `json:"dismissed_banners,omitempty"`
 }
 
+// LyricsSourcePreference is an online lyrics source in the user's order.
+type LyricsSourcePreference struct {
+	ID      string `json:"id"`
+	Enabled bool   `json:"enabled"`
+}
+
+// defaultLyricsSources leaves Musixmatch off because it needs the user's key.
+var defaultLyricsSources = []LyricsSourcePreference{
+	{ID: "streaming", Enabled: true}, {ID: "amll", Enabled: true}, {ID: "lrclib", Enabled: true}, {ID: "musixmatch"}, {ID: "lrcapi", Enabled: true},
+}
+
 func valOr[T any](p *T, def T) T {
 	if p == nil {
 		return def
@@ -170,6 +183,37 @@ func (c *AppConfig) EffectiveLyricsFontStep() int8 {
 func (c *AppConfig) EffectiveLyricsToolbarPosition() LyricsToolbarPosition {
 	return valOr(c.LyricsToolbarPosition, LyricsToolbarPosition{})
 }
+
+// EffectiveLyricsSources returns every known source once. Sources that a newer
+// version added follow the ones the user has already ordered.
+func (c *AppConfig) EffectiveLyricsSources() []LyricsSourcePreference {
+	out := make([]LyricsSourcePreference, 0, len(defaultLyricsSources))
+	has := func(list []LyricsSourcePreference, id string) bool {
+		return slices.ContainsFunc(list, func(p LyricsSourcePreference) bool { return p.ID == id })
+	}
+	for _, p := range c.LyricsSources {
+		if has(defaultLyricsSources, p.ID) && !has(out, p.ID) {
+			out = append(out, p)
+		}
+	}
+	for _, p := range defaultLyricsSources {
+		if !has(out, p.ID) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func (c *AppConfig) EnabledLyricsSources() []string {
+	out := []string{}
+	for _, p := range c.EffectiveLyricsSources() {
+		if p.Enabled {
+			out = append(out, p.ID)
+		}
+	}
+	return out
+}
+
 func (c *AppConfig) EffectiveGuestSources() []string {
 	return valOr(c.GuestSources, []string{model.GuestSourceLibrary})
 }
@@ -315,6 +359,7 @@ func (c *AppConfig) ActiveLibrary() *model.RegisteredLibrary {
 func cloneConfig(c AppConfig) AppConfig {
 	c.Libraries = append([]model.RegisteredLibrary(nil), c.Libraries...)
 	c.DismissedBanners = append([]string(nil), c.DismissedBanners...)
+	c.LyricsSources = append([]LyricsSourcePreference(nil), c.LyricsSources...)
 	for i := range c.Libraries {
 		if c.Libraries[i].ConnectionConfig != nil {
 			connection := *c.Libraries[i].ConnectionConfig

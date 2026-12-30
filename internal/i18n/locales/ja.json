@@ -365,7 +365,18 @@
     "importFile": "歌詞ファイルを取り込む…",
     "pageIndicator": "{{page}} / {{pages}} ページ",
     "parseError": "この歌詞を解析できません。タイミングタグを確認してもう一度お試しください。",
-    "moveControls": "歌詞コントロールを移動"
+    "moveControls": "歌詞コントロールを移動",
+    "sourceTooltip": "歌詞の取得元",
+    "sourceAutomatic": "自動",
+    "sourceEmbedded": "曲ファイル",
+    "sourceFile": "歌詞ファイル",
+    "sourceManual": "自分の編集",
+    "sourceStreaming": "ストリーミングソース",
+    "timing_word": "単語同期",
+    "timing_line": "行同期",
+    "timing_plain": "テキストのみ",
+    "sourceChecking": "取得元を確認中…",
+    "sourceFailed": "{{sources}}に接続できませんでした。このリストを開き直すと再試行します。"
   },
   "songEdit": {
     "title": "曲情報を編集",
@@ -964,6 +975,20 @@
       "description": "音楽または動画の提供元をオンにします。選ぶまでどちらもオフのままです。",
       "youtube": "YouTube",
       "youtubeDescription": "公開動画またはプレイリストのリンクをキューに貼り付けます。OpenKara は YouTube 音声をダウンロードしません。"
+    },
+    "lyricsSources": {
+      "label": "歌詞の取得元",
+      "description": "単語同期の歌詞を最優先し、次に行同期、最後にテキストのみの歌詞を使います。同期の細かさが同じ場合は、この順序で選びます。",
+      "streaming": "ストリーミングソース",
+      "position": "{{name}}、{{total}}件中{{position}}番目",
+      "moveUp": "{{name}}を上へ移動",
+      "moveDown": "{{name}}を下へ移動",
+      "getKey": "APIキーを取得",
+      "addKey": "APIキーを追加…",
+      "changeKey": "APIキーを変更…",
+      "removeKey": "APIキーを削除",
+      "keyTitle": "MusixmatchのAPIキー",
+      "keyMessage": "Musixmatchの開発者アカウントのAPIキーを貼り付けてください。"
     },
     "pagesLabel": "環境設定のセクション",
     "pages": {
