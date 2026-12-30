@@ -382,11 +382,12 @@ func TestBufferedDecoderPropagatesProducerReadError(t *testing.T) {
 }
 
 type barrierReadSeekCloser struct {
-	reader  *bytes.Reader
-	first   atomic.Bool
-	started *atomic.Int32
-	release chan struct{}
-	once    *sync.Once
+	reader   *bytes.Reader
+	first    atomic.Bool
+	started  *atomic.Int32
+	timedOut *atomic.Bool
+	release  chan struct{}
+	once     *sync.Once
 }
 
 func (r *barrierReadSeekCloser) Read(p []byte) (int, error) {
@@ -397,6 +398,7 @@ func (r *barrierReadSeekCloser) Read(p []byte) (int, error) {
 		select {
 		case <-r.release:
 		case <-time.After(2 * time.Second):
+			r.timedOut.Store(true)
 			return 0, errors.New("stems were not decoded in parallel")
 		}
 	}
@@ -410,10 +412,11 @@ func (r *barrierReadSeekCloser) Close() error { return nil }
 func TestDecodeStemTracksDecodesFourStemsInParallel(t *testing.T) {
 	wav := wavBytesForTest(t, PCM{SampleRate: 8000, Channels: 2, Samples: make([]float32, 1600)})
 	var started atomic.Int32
+	var timedOut atomic.Bool
 	release := make(chan struct{})
 	var once sync.Once
 	open := func(context.Context, string) (io.ReadSeekCloser, error) {
-		reader := &barrierReadSeekCloser{reader: bytes.NewReader(wav), started: &started, release: release, once: &once}
+		reader := &barrierReadSeekCloser{reader: bytes.NewReader(wav), started: &started, timedOut: &timedOut, release: release, once: &once}
 		reader.first.Store(true)
 		return reader, nil
 	}
@@ -428,6 +431,9 @@ func TestDecodeStemTracksDecodesFourStemsInParallel(t *testing.T) {
 	}
 	if started.Load() != 4 {
 		t.Fatalf("parallel stem reads started=%d", started.Load())
+	}
+	if timedOut.Load() {
+		t.Fatal("stems were not decoded in parallel")
 	}
 }
 
