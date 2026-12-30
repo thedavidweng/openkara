@@ -118,14 +118,21 @@ func TestCoverBitmapDecodesOffMainThread(t *testing.T) {
 		HasCoverArt:      true,
 		ArtworkThumbPath: &coverPath,
 	}
-	beforeVersion := CoverArtVersion.Peek()
+	var notified atomic.Int32
+	tt := ui.NewTester(func() {
+		ui.Watch(func() *ui.Bitmap {
+			return store.CoverBitmap(song, model.CoverArtThumb)
+		}, func(bmp, prev *ui.Bitmap) {
+			if bmp != nil && prev == nil {
+				notified.Add(1)
+			}
+		})
+	}, 64, 64)
+	defer tt.Close()
+	tt.Frame()
 
 	// CoverBitmap must return immediately before releaseDecode is closed,
 	// proving decoding does not run synchronously on the calling goroutine.
-	got := store.CoverBitmap(song, model.CoverArtThumb)
-	if got != nil {
-		t.Fatal("expected nil on cache miss")
-	}
 	if decodeCalls.Load() != 0 {
 		t.Fatalf("decodeCoverBitmap completed before release: calls=%d", decodeCalls.Load())
 	}
@@ -133,6 +140,7 @@ func TestCoverBitmapDecodesOffMainThread(t *testing.T) {
 
 	waitForQueued(t, poster)
 	poster.drain()
+	tt.Frame()
 
 	if calledOnMainPoster.Load() {
 		t.Fatal("decodeCoverBitmap ran inside MainThreadPoster callback")
@@ -140,8 +148,8 @@ func TestCoverBitmapDecodesOffMainThread(t *testing.T) {
 	if decodeCalls.Load() != 1 {
 		t.Fatalf("decodeCalls = %d, want 1", decodeCalls.Load())
 	}
-	if CoverArtVersion.Peek() <= beforeVersion {
-		t.Fatalf("CoverArtVersion did not increment: before=%d after=%d", beforeVersion, CoverArtVersion.Peek())
+	if notified.Load() != 1 {
+		t.Fatalf("per-key cover subscriber notifications = %d, want 1", notified.Load())
 	}
 	if cached := store.CoverBitmap(song, model.CoverArtThumb); cached == nil {
 		t.Fatal("expected cached bitmap on subsequent CoverBitmap call")
@@ -372,6 +380,271 @@ func TestCoverBitmapDeduplicatesAndNegativeCaches(t *testing.T) {
 	if invalidCalls.Load() != 1 {
 		t.Fatalf("negative-cached invalid cover retried: calls = %d, want 1", invalidCalls.Load())
 	}
+}
+
+func TestCoverBitmapPerKeyIsolation(t *testing.T) {
+	dir := t.TempDir()
+	pathA := writeTestCoverFile(t, dir, "a.png", encodeTestCover(t, 32, "png"))
+	pathB := writeTestCoverFile(t, dir, "b.png", encodeTestCover(t, 40, "png"))
+
+	gateB := make(chan struct{})
+	t.Cleanup(func() {
+		select {
+		case <-gateB:
+		default:
+			close(gateB)
+		}
+	})
+	origDecode := decodeCoverBitmapFn
+	dataB, err := os.ReadFile(pathB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decodeCoverBitmapFn = func(data []byte, size model.CoverArtSize) *ui.Bitmap {
+		if bytes.Equal(data, dataB) {
+			<-gateB
+		}
+		return origDecode(data, size)
+	}
+	t.Cleanup(func() { decodeCoverBitmapFn = origDecode })
+
+	poster := &queuedPoster{}
+	store := NewStore(nil, poster.post)
+	songA := &model.Song{Hash: coverTestHash(t) + "-a", HasCoverArt: true, ArtworkThumbPath: &pathA}
+	songB := &model.Song{Hash: coverTestHash(t) + "-b", HasCoverArt: true, ArtworkThumbPath: &pathB}
+
+	var evalA, evalB atomic.Int32
+	var gotA, gotB *ui.Bitmap
+	tt := ui.NewTester(func() {
+		ui.Watch(func() *ui.Bitmap {
+			evalA.Add(1)
+			return store.CoverBitmap(songA, model.CoverArtThumb)
+		}, func(bmp, _ *ui.Bitmap) {
+			gotA = bmp
+		})
+		ui.Watch(func() *ui.Bitmap {
+			evalB.Add(1)
+			return store.CoverBitmap(songB, model.CoverArtThumb)
+		}, func(bmp, _ *ui.Bitmap) {
+			gotB = bmp
+		})
+	}, 64, 64)
+	defer tt.Close()
+	tt.Frame()
+
+	// Initial mount evaluates each watcher once.
+	if evalA.Load() != 1 || evalB.Load() != 1 {
+		t.Fatalf("initial evals: A=%d B=%d, want 1, 1", evalA.Load(), evalB.Load())
+	}
+
+	// Cover A finishes while Cover B is still blocked.
+	waitForQueued(t, poster)
+	poster.drain()
+	tt.Frame()
+
+	if gotA == nil {
+		t.Fatal("cover A watcher did not receive decoded bitmap")
+	}
+	if gotB != nil {
+		t.Fatal("cover B should still be nil while blocked")
+	}
+	if evalA.Load() != 2 {
+		t.Fatalf("cover A evals = %d, want 2", evalA.Load())
+	}
+	if evalB.Load() != 1 {
+		t.Fatalf("cover B watcher woke when cover A decoded: evals = %d, want 1", evalB.Load())
+	}
+
+	// Release Cover B and verify Cover A's watcher does not re-run.
+	close(gateB)
+	waitForQueued(t, poster)
+	poster.drain()
+	tt.Frame()
+
+	if gotB == nil {
+		t.Fatal("cover B watcher did not receive decoded bitmap")
+	}
+	if evalA.Load() != 2 {
+		t.Fatalf("cover A watcher woke when cover B decoded: evals = %d, want 2", evalA.Load())
+	}
+	if evalB.Load() != 2 {
+		t.Fatalf("cover B evals = %d, want 2", evalB.Load())
+	}
+}
+
+func TestCoverCacheEvictionBoundsSignals(t *testing.T) {
+	store := NewStore(nil, func(fn func()) { fn() })
+	bmp := decodeCoverBitmap(encodeTestCover(t, 16, "png"), model.CoverArtThumb)
+	if bmp == nil {
+		t.Fatal("decode test bitmap returned nil")
+	}
+	hashBase := coverTestHash(t)
+	firstSong := &model.Song{Hash: hashBase + "-0", HasCoverArt: true}
+	var firstVal *ui.Bitmap
+	tt := ui.NewTester(func() {
+		ui.Watch(func() *ui.Bitmap {
+			return store.CoverBitmap(firstSong, model.CoverArtThumb)
+		}, func(v, _ *ui.Bitmap) {
+			firstVal = v
+		})
+	}, 64, 64)
+	defer tt.Close()
+	tt.Frame()
+
+	store.storeCoverBitmap(coverCacheKey{hash: firstSong.Hash, size: model.CoverArtThumb}, bmp)
+	tt.Frame()
+	if firstVal != bmp {
+		t.Fatal("mounted subscriber did not receive initial bitmap")
+	}
+
+	for i := 1; i <= coverCacheLimit+20; i++ {
+		store.storeCoverBitmap(coverCacheKey{
+			hash: fmt.Sprintf("%s-%d", hashBase, i),
+			size: model.CoverArtThumb,
+		}, bmp)
+	}
+	tt.Frame()
+
+	coverCache.Lock()
+	itemCount := len(coverCache.items)
+	orderCount := len(coverCache.order)
+	coverCache.Unlock()
+
+	if itemCount > coverCacheLimit {
+		t.Fatalf("coverCache.items leaked past limit: got %d, want <= %d", itemCount, coverCacheLimit)
+	}
+	if orderCount > coverCacheLimit {
+		t.Fatalf("coverCache.order leaked past limit: got %d, want <= %d", orderCount, coverCacheLimit)
+	}
+	if firstVal != bmp {
+		t.Fatal("eviction broke mounted subscriber")
+	}
+	if got := tt.OwnedWrites(); len(got) != 0 {
+		t.Fatalf("owned writes during eviction: %v", got)
+	}
+	if got := tt.Untracked(); len(got) != 0 {
+		t.Fatalf("untracked reads during eviction: %v", got)
+	}
+}
+
+func TestCoverFanOutLinear(t *testing.T) {
+	const (
+		sidebarRows  = 30 // M
+		browserCards = 20 // N
+		loadedCovers = 30 // K
+	)
+	store := NewStore(nil, func(fn func()) { fn() })
+	bmp := decodeCoverBitmap(encodeTestCover(t, 16, "png"), model.CoverArtThumb)
+	hashBase := coverTestHash(t)
+
+	sidebarSongs := make([]*model.Song, sidebarRows)
+	for i := range sidebarRows {
+		sidebarSongs[i] = &model.Song{Hash: fmt.Sprintf("%s-row-%d", hashBase, i), HasCoverArt: true}
+	}
+	cardSongs := make([]*model.Song, browserCards)
+	for i := range browserCards {
+		cardSongs[i] = &model.Song{Hash: fmt.Sprintf("%s-card-%d", hashBase, i), HasCoverArt: true}
+	}
+	nowPlayingSong := &model.Song{Hash: hashBase + "-nowplaying", HasCoverArt: true}
+	stageSong := &model.Song{Hash: hashBase + "-stage", HasCoverArt: true}
+
+	var totalEvals atomic.Int32
+	tt := ui.NewTester(func() {
+		for _, song := range sidebarSongs {
+			song := song
+			ui.Watch(func() *ui.Bitmap {
+				totalEvals.Add(1)
+				return store.CoverBitmap(song, model.CoverArtThumb)
+			}, func(*ui.Bitmap, *ui.Bitmap) {})
+		}
+		for _, song := range cardSongs {
+			song := song
+			ui.Watch(func() *ui.Bitmap {
+				totalEvals.Add(1)
+				return store.CoverBitmap(song, model.CoverArtCard)
+			}, func(*ui.Bitmap, *ui.Bitmap) {})
+		}
+		ui.Watch(func() *ui.Bitmap {
+			totalEvals.Add(1)
+			return store.CoverBitmap(nowPlayingSong, model.CoverArtThumb)
+		}, func(*ui.Bitmap, *ui.Bitmap) {})
+		ui.Watch(func() *ui.Bitmap {
+			totalEvals.Add(1)
+			return store.CoverBitmap(stageSong, model.CoverArtPreview)
+		}, func(*ui.Bitmap, *ui.Bitmap) {})
+	}, 64, 64)
+	defer tt.Close()
+	tt.Frame()
+
+	// Reset counter after initial mount (M + N + 2 initial evaluations).
+	totalEvals.Store(0)
+
+	for i := range loadedCovers {
+		store.storeCoverBitmap(coverCacheKey{hash: sidebarSongs[i].Hash, size: model.CoverArtThumb}, bmp)
+	}
+	tt.Frame()
+
+	// With per-key signals, loading K covers causes exactly K reactive evaluations (O(K)),
+	// instead of K * (M + N + 2) = 1560.
+	if got := totalEvals.Load(); got != loadedCovers {
+		t.Fatalf("reactive evaluations for %d cover loads = %d, want %d (O(K))", loadedCovers, got, loadedCovers)
+	}
+}
+
+func BenchmarkCoverFanOut(b *testing.B) {
+	const (
+		sidebarRows  = 30
+		browserCards = 20
+		loadedCovers = 30
+	)
+	store := NewStore(nil, func(fn func()) { fn() })
+	bmp := decodeCoverBitmap(encodeTestCover(b, 16, "png"), model.CoverArtThumb)
+	var seq atomic.Uint64
+
+	var evals int64
+	b.ResetTimer()
+	for range b.N {
+		b.StopTimer()
+		prefix := fmt.Sprintf("bench-fanout-%d", seq.Add(1))
+		sidebarSongs := make([]*model.Song, sidebarRows)
+		for i := range sidebarRows {
+			sidebarSongs[i] = &model.Song{Hash: fmt.Sprintf("%s-row-%d", prefix, i), HasCoverArt: true}
+		}
+		cardSongs := make([]*model.Song, browserCards)
+		for i := range browserCards {
+			cardSongs[i] = &model.Song{Hash: fmt.Sprintf("%s-card-%d", prefix, i), HasCoverArt: true}
+		}
+		var iterEvals atomic.Int64
+		tt := ui.NewTester(func() {
+			for _, song := range sidebarSongs {
+				song := song
+				ui.Watch(func() *ui.Bitmap {
+					iterEvals.Add(1)
+					return store.CoverBitmap(song, model.CoverArtThumb)
+				}, func(*ui.Bitmap, *ui.Bitmap) {})
+			}
+			for _, song := range cardSongs {
+				song := song
+				ui.Watch(func() *ui.Bitmap {
+					iterEvals.Add(1)
+					return store.CoverBitmap(song, model.CoverArtCard)
+				}, func(*ui.Bitmap, *ui.Bitmap) {})
+			}
+		}, 64, 64)
+		tt.Frame()
+		iterEvals.Store(0)
+		b.StartTimer()
+
+		for i := range loadedCovers {
+			store.storeCoverBitmap(coverCacheKey{hash: sidebarSongs[i].Hash, size: model.CoverArtThumb}, bmp)
+		}
+
+		b.StopTimer()
+		evals += iterEvals.Load()
+		tt.Close()
+		b.StartTimer()
+	}
+	b.ReportMetric(float64(evals)/float64(b.N*loadedCovers), "evals/cover")
 }
 
 func BenchmarkCoverBitmapUIThread(b *testing.B) {

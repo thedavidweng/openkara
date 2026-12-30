@@ -129,9 +129,8 @@ func NowPlayingInfo(store *appstate.Store) ui.Element {
 	}).Style(style.Width(playbackLeftWidth), style.MinWidth(150), style.MaxWidth(playbackLeftWidth), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Start), style.Gap(10), style.Overflow(style.ClipX), style.BorderWidth(0), style.Background(style.Transparent), style.TextAlign(style.Start), style.Cursor(style.CursorPointer), style.Padding(0), style.Hover(style.Background(theme.GhostHover)))
 	root.Children(func() {
 		ui.DynamicOn(func() string {
-			version := appstate.CoverArtVersion.Get()
 			if song := store.CurrentSong.Get(); song != nil {
-				return song.Hash + fmt.Sprint(version)
+				return song.Hash
 			}
 			return snapshotSongID(store.Playback.Get())
 		}, func(songID string) {
@@ -140,11 +139,15 @@ func NowPlayingInfo(store *appstate.Store) ui.Element {
 				return
 			}
 			ui.Box().Style(style.Width(40), style.Height(40), style.NoShrink(true), style.Radius(8), style.Background(theme.SurfaceMuted), style.Align(style.Center), style.Justify(style.Center), style.Overflow(style.Clip)).Children(func() {
-				if bitmap := store.CoverBitmap(store.CurrentSong.Peek(), model.CoverArtThumb); bitmap != nil {
-					ui.Image(bitmap).Fit(ui.Cover).Style(style.Width(40), style.Height(40)).Label(tr(store, "a11y.coverArt"))
-				} else {
-					uikit.Icon(uikit.IconMusic, 16).Style(style.TextColor(theme.TextDimmer.Alpha(0.6)))
-				}
+				ui.DynamicOn(func() *ui.Bitmap {
+					return store.CoverBitmap(store.CurrentSong.Get(), model.CoverArtThumb)
+				}, func(bitmap *ui.Bitmap) {
+					if bitmap != nil {
+						ui.Image(bitmap).Fit(ui.Cover).Style(style.Width(40), style.Height(40)).Label(tr(store, "a11y.coverArt"))
+					} else {
+						uikit.Icon(uikit.IconMusic, 16).Style(style.TextColor(theme.TextDimmer.Alpha(0.6)))
+					}
+				})
 			})
 			column := ui.Column().Style(style.Grow(1), style.Gap(1), style.MinWidth(0))
 			column.Children(func() {

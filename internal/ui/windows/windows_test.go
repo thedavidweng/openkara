@@ -1,10 +1,13 @@
 package windows
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -1415,5 +1418,51 @@ func TestStreamingBrowserDownloads(t *testing.T) {
 	tester.Frame()
 	if tester.HasText("Remove all") {
 		t.Fatal("downloads show without an account")
+	}
+}
+
+func TestCoverImageIsolatesPerCardRebuilds(t *testing.T) {
+	dir := t.TempDir()
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 16, 16))); err != nil {
+		t.Fatal(err)
+	}
+	pathA := filepath.Join(dir, "card-a.png")
+	pathB := filepath.Join(dir, "card-b.png")
+	if err := os.WriteFile(pathA, buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pathB, buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	store, poster := newTestStore(nil)
+	theme := uikit.DarkTheme()
+	songA := model.Song{Hash: "cover-image-iso-a", HasCoverArt: true, ArtworkThumbPath: &pathA}
+	songB := model.Song{Hash: "cover-image-iso-b", HasCoverArt: true, ArtworkThumbPath: &pathB}
+
+	tt := ui.NewTester(func() {
+		songCover(theme, func() *ui.Bitmap { return store.CoverBitmap(&songA, model.CoverArtThumb) })
+	}, 120, 80)
+	defer tt.Close()
+	tt.Frame()
+	waitForQueued(t, poster)
+	poster.drain()
+	tt.Frame()
+
+	remakesBeforeB := len(tt.Remakes())
+	_ = store.CoverBitmap(&songB, model.CoverArtThumb)
+	waitForQueued(t, poster)
+	poster.drain()
+	tt.Frame()
+
+	if got := tt.Remakes()[remakesBeforeB:]; len(got) != 0 {
+		t.Fatalf("loading cover B rebuilt coverImage for card A: %+v", got)
+	}
+	if got := tt.OwnedWrites(); len(got) != 0 {
+		t.Fatalf("owned writes: %v", got)
+	}
+	if got := tt.Untracked(); len(got) != 0 {
+		t.Fatalf("untracked reads: %v", got)
 	}
 }
