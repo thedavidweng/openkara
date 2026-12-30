@@ -381,34 +381,44 @@ func TestBufferedDecoderPropagatesProducerReadError(t *testing.T) {
 	}
 }
 
-type latencyReadSeekCloser struct {
-	reader *bytes.Reader
-	first  atomic.Bool
-	delay  time.Duration
+type barrierReadSeekCloser struct {
+	reader  *bytes.Reader
+	first   atomic.Bool
+	started *atomic.Int32
+	release chan struct{}
+	once    *sync.Once
 }
 
-func (r *latencyReadSeekCloser) Read(p []byte) (int, error) {
+func (r *barrierReadSeekCloser) Read(p []byte) (int, error) {
 	if r.first.CompareAndSwap(true, false) {
-		time.Sleep(r.delay)
+		if r.started.Add(1) == 4 {
+			r.once.Do(func() { close(r.release) })
+		}
+		select {
+		case <-r.release:
+		case <-time.After(2 * time.Second):
+			return 0, errors.New("stems were not decoded in parallel")
+		}
 	}
 	return r.reader.Read(p)
 }
-func (r *latencyReadSeekCloser) Seek(offset int64, whence int) (int64, error) {
+func (r *barrierReadSeekCloser) Seek(offset int64, whence int) (int64, error) {
 	return r.reader.Seek(offset, whence)
 }
-func (r *latencyReadSeekCloser) Close() error { return nil }
+func (r *barrierReadSeekCloser) Close() error { return nil }
 
 func TestDecodeStemTracksDecodesFourStemsInParallel(t *testing.T) {
 	wav := wavBytesForTest(t, PCM{SampleRate: 8000, Channels: 2, Samples: make([]float32, 1600)})
+	var started atomic.Int32
+	release := make(chan struct{})
+	var once sync.Once
 	open := func(context.Context, string) (io.ReadSeekCloser, error) {
-		reader := &latencyReadSeekCloser{reader: bytes.NewReader(wav), delay: 80 * time.Millisecond}
+		reader := &barrierReadSeekCloser{reader: bytes.NewReader(wav), started: &started, release: release, once: &once}
 		reader.first.Store(true)
 		return reader, nil
 	}
 	vocals, drums, bass, other := "vocals.wav", "drums.wav", "bass.wav", "other.wav"
-	started := time.Now()
 	tracks, mode, err := decodeStemTracks(context.Background(), open, model.StemPaths{Vocals: &vocals, Drums: &drums, Bass: &bass, Other: &other})
-	elapsed := time.Since(started)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -416,11 +426,8 @@ func TestDecodeStemTracksDecodesFourStemsInParallel(t *testing.T) {
 	if mode != model.StemModeFour || len(tracks) != 4 {
 		t.Fatalf("mode=%s tracks=%d", mode, len(tracks))
 	}
-	if elapsed >= 200*time.Millisecond {
-		t.Fatalf("four 80ms stems decoded in %v; serial would take at least 320ms", elapsed)
-	}
-	if elapsed < 60*time.Millisecond {
-		t.Fatalf("test did not exercise the injected latency: %v", elapsed)
+	if started.Load() != 4 {
+		t.Fatalf("parallel stem reads started=%d", started.Load())
 	}
 }
 
