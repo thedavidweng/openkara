@@ -448,6 +448,7 @@ async function main() {
     }
     await host.locator('[data-tab="now"]').click();
     await host.locator("#play-pause").waitFor();
+    await context.close();
     // A home-screen icon opens the guest page without the link's token or a cookie.
     step = "connect with the stage code";
     const fresh = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
@@ -549,6 +550,7 @@ async function main() {
     await translated.goto(guest);
     // The button's own name also has the number of queued songs once they arrive.
     await translated.locator('button[data-tab="queue"] span').getByText("已点", { exact: true }).waitFor();
+    await chinese.close();
     step = "fit a small phone";
     const small = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true, reducedMotion: "reduce" });
     const pocket = await small.newPage();
@@ -582,7 +584,7 @@ async function main() {
         Math.abs(activeOpacity - 1) < 0.01 &&
         glyphBg.includes("rgba(255, 255, 255, 0.5)") &&
         romanBg.includes("rgba(255, 255, 255, 0.5)");
-    });
+    }, null, { polling: 50 });
     await checkLyricContrast();
     await pocket.locator("#focus-enter").click();
     await pocket.locator("body.focus").waitFor();
