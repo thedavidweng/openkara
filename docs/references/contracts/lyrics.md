@@ -78,7 +78,7 @@
    - LRCLIB `GET /api/get`；依次使用 `lyricsfile` 的逐字数据、`syncedLyrics`、`plainLyrics`
    - Musixmatch 官方 API：`matcher.track.get`，再按曲目标记取 `track.richsync.get`、`track.subtitle.get`、`track.lyrics.get`。没有 API key 时不发请求；套餐不含某一级别（403）时降到下一级；截断的免费版歌词视为缺失
    - LrcApi `GET /jsonapi`；`lrc` 和 `lrc_ttml` 中取级别更高的一份
-5. 得到第一份可用结果后，短暂等待可能更好的来源；已得到逐字歌词时，不再等仍未返回的来源；否则由后台升级继续查找更高级别的歌词。Lyricsfile 和 richsync 在存储前转换为 TTML
+5. 得到第一份可用结果后，短暂等待可能更好的来源；已得到逐字歌词、且排在它前面的来源都已返回时，提前结束等待。等待结束时若最佳结果不是逐字歌词，且仍有来源未返回，立即由后台升级继续查找。Lyricsfile 和 richsync 在存储前转换为 TTML
 6. 一旦抓到歌词，后端会先解析成 `Vec<LyricLine>`，再把原始歌词文本、来源和 `offset_ms = offset_ms_for_raw(raw)` 写入 SQLite（LRC `[offset:]`，可选 TTML 声明 offset，否则 0）。命令返回值从 cache 行重建，因此 payload 的 `offset_ms` 与磁盘一致。
 7. 在线 provider 的请求失败不会被当作确定缺失；后端会继续尝试后续 provider，并且不会写入 negative cache。已安装并声明 `lyrics`、但被禁用或没有可运行 release 的 Streaming Source 按请求失败处理
 8. 如果所有来源都 miss，命令仍然成功返回；只是 `lines = []`、`source = null`

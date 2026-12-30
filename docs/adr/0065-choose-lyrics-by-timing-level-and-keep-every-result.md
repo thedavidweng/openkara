@@ -35,8 +35,10 @@ Musixmatch API with the key of the user. Keep the key in the credential store.
 ## Consequences
 
 - A new source returns raw lyrics. It does not decide its own rank.
-- A lookup waits a short time after the first usable result. If that
-  result is not Word-timed Lyrics, the background upgrade asks all sources again.
+- A lookup waits a short time after the first usable result. The wait ends early
+  when it has Word-timed Lyrics and no earlier source is still pending. If the
+  best result is then not Word-timed Lyrics and a source is still pending, the
+  background upgrade asks all sources again.
 - A failed source prevents the 7-day probe stamp and the negative cache.
 - A song with Line-timed embedded or sidecar lyrics now causes online requests,
   unless the user turns off the online sources.
