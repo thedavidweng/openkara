@@ -314,9 +314,7 @@ func (p *Provider) CloudLibraryPlaylists(ctx context.Context, selector string, f
 	entry := p.cloudCache[cacheKey]
 	entry.playlists = playlists
 	entry.plLoaded = time.Now()
-	if forceRefresh {
-		entry.plTrackIDs = nil
-	}
+	entry.plTrackIDs = nil
 	p.cloudCache[cacheKey] = entry
 	p.mu.Unlock()
 

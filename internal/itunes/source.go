@@ -449,9 +449,14 @@ func (s *Source) ensureNativeCloudPlaylists(ctx context.Context) []resolvedDAAPP
 
 	s.mu.Lock()
 	idx := s.daapIndex
+	prevByID := make(map[string]resolvedDAAPPlaylist, len(s.daapPlaylists))
+	for _, prev := range s.daapPlaylists {
+		prevByID[daapPlaylistID(prev.playlist.AccountID, prev.playlist.ContainerID)] = prev
+	}
 	s.mu.Unlock()
 
 	results := make([]resolvedDAAPPlaylist, len(pls))
+	failed := make([]bool, len(pls))
 	sem := make(chan struct{}, 6)
 	var wg sync.WaitGroup
 	for i, pl := range pls {
@@ -461,7 +466,14 @@ func (s *Source) ensureNativeCloudPlaylists(ctx context.Context) []resolvedDAAPP
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			ids, err := itemsProvider(ctx, p.AccountID, p.ContainerID)
-			if err != nil || len(ids) == 0 {
+			if err != nil {
+				failed[pos] = true
+				if prev, ok := prevByID[daapPlaylistID(p.AccountID, p.ContainerID)]; ok {
+					results[pos] = prev
+				}
+				return
+			}
+			if len(ids) == 0 {
 				return
 			}
 			resolved := make([]NativeCloudTrack, 0, len(ids))
@@ -477,15 +489,21 @@ func (s *Source) ensureNativeCloudPlaylists(ctx context.Context) []resolvedDAAPP
 	}
 	wg.Wait()
 
+	anyFailed := false
 	out := make([]resolvedDAAPPlaylist, 0, len(results))
-	for _, r := range results {
+	for i, r := range results {
+		if failed[i] {
+			anyFailed = true
+		}
 		if len(r.tracks) > 0 {
 			out = append(out, r)
 		}
 	}
 	s.mu.Lock()
 	s.daapPlaylists = out
-	s.daapPlLoaded = time.Now()
+	if !anyFailed {
+		s.daapPlLoaded = time.Now()
+	}
 	s.mu.Unlock()
 	return out
 }
@@ -1189,21 +1207,11 @@ func (s *Source) handlePlaylists(ctx context.Context, _ string) (map[string]any,
 		count    int
 		item     map[string]any
 	}
-	byName := map[string]playlistCard{}
-	var order []string
-	upsert := func(name string, card playlistCard) {
-		key := normMetaPart(name)
-		if existing, ok := byName[key]; ok {
-			if card.count > existing.count {
-				byName[key] = card
-			}
-			return
-		}
-		byName[key] = card
-		order = append(order, key)
-	}
+	cards := make([]playlistCard, 0, len(daapPls)+len(lib.Playlists))
+	daapIndexByName := map[string]int{}
 
-	// Add MZDaap server-materialized playlists first (cross-platform).
+	// Add every distinct MZDaap server-materialized playlist (cross-platform),
+	// preserving distinct container IDs across accounts even when names match.
 	for _, rpl := range daapPls {
 		var art any
 		if cov, ok := bestDAAPCoverTrack(rpl.tracks); ok {
@@ -1213,7 +1221,8 @@ func (s *Source) handlePlaylists(ctx context.Context, _ string) (map[string]any,
 		if rpl.playlist.SpecialKind == 52 || strings.EqualFold(rpl.playlist.Name, "Favourite Songs") || strings.EqualFold(rpl.playlist.Name, "Favorite Songs") {
 			prio = 0
 		}
-		upsert(rpl.playlist.Name, playlistCard{
+		idx := len(cards)
+		cards = append(cards, playlistCard{
 			priority: prio,
 			count:    len(rpl.tracks),
 			item: map[string]any{
@@ -1225,10 +1234,17 @@ func (s *Source) handlePlaylists(ctx context.Context, _ string) (map[string]any,
 				"section":     "personal",
 			},
 		})
+		nameKey := normMetaPart(rpl.playlist.Name)
+		if existingIdx, exists := daapIndexByName[nameKey]; !exists || len(rpl.tracks) > cards[existingIdx].count {
+			daapIndexByName[nameKey] = idx
+		}
 	}
 
 	// Add ITLibrary / XML playlists (including locally evaluated Smart Playlists)
 	// with cloud-only items resolved to playable MZDaap tracks when signed in.
+	// Preserve distinct local playlist IDs even when names match; only reconcile
+	// a local mirror against a matching DAAP playlist.
+	matchedDAAPNames := map[string]bool{}
 	for _, pl := range lib.Playlists {
 		entries := s.resolveLocalPlaylistEntries(pl)
 		if len(entries) == 0 {
@@ -1238,7 +1254,7 @@ func (s *Source) handlePlaylists(ctx context.Context, _ string) (map[string]any,
 		if pl.DistinguishedKind == 52 || strings.EqualFold(pl.Name, "Favourite Songs") || strings.EqualFold(pl.Name, "Favorite Songs") {
 			prio = 0
 		}
-		upsert(pl.Name, playlistCard{
+		card := playlistCard{
 			priority: prio,
 			count:    len(entries),
 			item: map[string]any{
@@ -1249,16 +1265,25 @@ func (s *Source) handlePlaylists(ctx context.Context, _ string) (map[string]any,
 				"track_count": len(entries),
 				"section":     "personal",
 			},
-		})
+		}
+		nameKey := normMetaPart(pl.Name)
+		if daapIdx, mirrored := daapIndexByName[nameKey]; mirrored && !matchedDAAPNames[nameKey] {
+			matchedDAAPNames[nameKey] = true
+			if card.count > cards[daapIdx].count {
+				cards[daapIdx] = card
+			}
+			continue
+		}
+		cards = append(cards, card)
 	}
 
-	for _, key := range order {
-		if c := byName[key]; c.priority == 0 {
+	for _, c := range cards {
+		if c.priority == 0 {
 			items = append(items, c.item)
 		}
 	}
-	for _, key := range order {
-		if c := byName[key]; c.priority != 0 {
+	for _, c := range cards {
+		if c.priority != 0 {
 			items = append(items, c.item)
 		}
 	}

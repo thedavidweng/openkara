@@ -44,7 +44,7 @@ func loadLocalLibrary(ctx context.Context, customPath string) (*LocalLibrary, er
 	if strings.TrimSpace(customPath) != "" {
 		return loadLocalCustomPath(customPath)
 	}
-	if lib, ok := loadMacOSITLibrary(); ok && lib != nil && len(lib.Tracks) > 0 {
+	if lib, ok := loadMacOSITLibrary(); ok && lib != nil && (len(lib.Tracks) > 0 || len(lib.CloudItems) > 0) {
 		return lib, nil
 	}
 	if lib, ok, err := loadLocalLibraryXML(""); err == nil && ok && lib != nil && len(lib.Tracks) > 0 {

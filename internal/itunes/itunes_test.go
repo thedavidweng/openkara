@@ -716,3 +716,77 @@ func TestDAAPTrackPrefersLocalUnencryptedFile(t *testing.T) {
 		t.Fatal("expected local unencrypted file to be opened instead of cloud opener")
 	}
 }
+
+func TestDistinctSameNamePlaylistsAndTransientDAAPFailureRetry(t *testing.T) {
+	cfg, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	enabled := true
+	_ = cfg.Update(func(c *config.AppConfig) { c.ITunesSourceEnabled = &enabled })
+
+	attempts := 0
+	src := New(Options{
+		Config:      cfg,
+		Credentials: credentials.NewMemoryStore(),
+		CloudTracksProvider: func(context.Context, bool) ([]NativeCloudTrack, error) {
+			return []NativeCloudTrack{
+				{AccountID: "acc-1", CloudID: 1, Title: "Song One", Artist: "Artist"},
+			}, nil
+		},
+		CloudPlaylistsProvider: func(context.Context, bool) ([]NativeCloudPlaylist, error) {
+			return []NativeCloudPlaylist{
+				{AccountID: "acc-1", ContainerID: 7, Name: "Cloud Mix"},
+			}, nil
+		},
+		CloudPlaylistTracksProvider: func(context.Context, string, uint32) ([]uint32, error) {
+			attempts++
+			if attempts == 1 {
+				return nil, errors.New("transient error")
+			}
+			return []uint32{1}, nil
+		},
+	})
+	src.mu.Lock()
+	src.local = &LocalLibrary{
+		Tracks: []LocalTrack{{ID: "t1", Title: "Local Song", Artist: "Artist", Extension: "m4a"}},
+		Playlists: []LocalPlaylist{
+			{ID: "A", Name: "Mix", TrackIDs: []string{"t1"}},
+			{ID: "B", Name: "Mix", TrackIDs: []string{"t1"}},
+		},
+	}
+	src.localIndex = map[string]LocalTrack{"t1": src.local.Tracks[0]}
+	src.localLoaded = time.Now()
+	src.mu.Unlock()
+
+	var first, second struct {
+		Items []struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"items"`
+	}
+	if err := src.Call(context.Background(), "playlists", map[string]any{}, &first); err != nil {
+		t.Fatal(err)
+	}
+	mixCount := 0
+	for _, it := range first.Items {
+		if it.Name == "Mix" {
+			mixCount++
+		}
+	}
+	if mixCount != 2 {
+		t.Fatalf("expected both distinct local playlists named Mix to be kept, got %+v", first.Items)
+	}
+	if err := src.Call(context.Background(), "playlists", map[string]any{}, &second); err != nil {
+		t.Fatal(err)
+	}
+	foundRecovered := false
+	for _, it := range second.Items {
+		if it.ID == "daap:pl:acc-1:7" {
+			foundRecovered = true
+		}
+	}
+	if !foundRecovered || attempts < 2 {
+		t.Fatalf("expected transient DAAP playlist failure to retry and recover, attempts=%d items=%+v", attempts, second.Items)
+	}
+}
