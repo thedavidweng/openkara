@@ -1381,9 +1381,12 @@
     "connect": {
       "body": "Ingresa el código que aparece en el escenario.",
       "code": "Código de emparejamiento",
+      "connected": "Conectado a OpenKara.",
       "endedBody": "Para volver a unirte, ingresa el nuevo código que aparece en el escenario.",
       "endedTitle": "Esta sesión terminó",
+      "incomplete": "Introduce los 4 dígitos del código de vinculación.",
       "scanHint": "¿No tienes código? Escanea el código QR del escenario con la cámara.",
+      "submit": "Conectar",
       "title": "Conectar con OpenKara",
       "tooManyTries_many": "Demasiados intentos. Vuelve a intentarlo en {{count}} segundos.",
       "tooManyTries_one": "Demasiados intentos. Vuelve a intentarlo en {{count}} segundo.",

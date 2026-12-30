@@ -1371,9 +1371,12 @@
     "connect": {
       "body": "Masukkan kode yang ditampilkan di panggung.",
       "code": "Kode pemasangan",
+      "connected": "Terhubung ke OpenKara.",
       "endedBody": "Untuk bergabung lagi, masukkan kode baru yang ditampilkan di panggung.",
       "endedTitle": "Sesi ini sudah berakhir",
+      "incomplete": "Masukkan semua 4 digit kode pemasangan.",
       "scanHint": "Tidak punya kode? Pindai kode QR di panggung dengan kamera.",
+      "submit": "Hubungkan",
       "title": "Hubungkan ke OpenKara",
       "tooManyTries_other": "Terlalu banyak percobaan. Coba lagi dalam {{count}} detik.",
       "wrongCode": "Kode itu tidak berhasil. Periksa kode di panggung lalu coba lagi."

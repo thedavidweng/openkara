@@ -1376,9 +1376,12 @@
     "connect": {
       "body": "Enter the code shown on the stage.",
       "code": "Pairing code",
+      "connected": "Connected to OpenKara.",
       "endedBody": "To join again, enter the new code shown on the stage.",
       "endedTitle": "This session has ended",
+      "incomplete": "Enter all 4 digits of the pairing code.",
       "scanHint": "No code? Scan the QR code on the stage with your camera.",
+      "submit": "Connect",
       "title": "Connect to OpenKara",
       "tooManyTries_one": "Too many tries. Try again in {{count}} second.",
       "tooManyTries_other": "Too many tries. Try again in {{count}} seconds.",

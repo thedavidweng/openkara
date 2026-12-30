@@ -24,7 +24,7 @@
 
     <main>
       <section id="panel-now" class="panel" aria-labelledby="panel-now-heading">
-        <h1 id="panel-now-heading" class="sr-only" data-i18n="phone.lyrics">Lyrics</h1>
+        <h1 id="panel-now-heading" class="sr-only" tabindex="-1" data-i18n="phone.lyrics">Lyrics</h1>
         <header id="song-row" class="song-row" hidden>
           <span class="art" id="now-art-box"><img id="now-art" alt=""><i data-icon="note"></i></span>
           <div class="meta">
@@ -134,23 +134,24 @@
     </div>
   </div>
 
-  <section id="connect" class="connect" hidden>
+  <main id="connect" class="connect" aria-labelledby="connect-title" hidden>
     <div class="brand"><img src="icon-192.png" alt="" width="28" height="28">OpenKara</div>
     <h1 id="connect-title" data-i18n="phone.connect.title">Connect to OpenKara</h1>
     <p id="connect-body" data-i18n="phone.connect.body">Enter the code shown on the stage.</p>
     <form id="connect-form" class="code-form" novalidate>
       <label for="code" data-i18n="phone.connect.code">Pairing code</label>
       <div id="code-cells" class="code-cells">
-        <span></span><span></span><span></span><span></span>
-        <input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="4" spellcheck="false">
+        <span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span>
+        <input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="4" spellcheck="false" aria-required="true" aria-invalid="false">
       </div>
       <p id="connect-error" class="connect-message error" role="alert" hidden><i data-icon="alert"></i><span></span></p>
       <p id="connect-status" class="connect-message" role="status"></p>
+      <button id="connect-submit" class="pill primary wide" type="submit" data-i18n="phone.connect.submit">Connect</button>
     </form>
     <div class="connect-foot">
       <div class="scan-hint"><i data-icon="qr"></i><p data-i18n="phone.connect.scanHint">No code? Scan the QR code on the stage with your camera.</p></div>
     </div>
-  </section>
+  </main>
 
   <div id="toast" role="status" class="toast"></div>
   <div id="live-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>

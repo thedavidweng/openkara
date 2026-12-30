@@ -1376,9 +1376,12 @@
     "connect": {
       "body": "Voer de code in die op het podium staat.",
       "code": "Koppelcode",
+      "connected": "Verbonden met OpenKara.",
       "endedBody": "Voer de nieuwe code van het podium in om weer mee te doen.",
       "endedTitle": "Deze sessie is beëindigd",
+      "incomplete": "Voer alle 4 cijfers van de koppelcode in.",
       "scanHint": "Geen code? Scan de QR-code op het podium met je camera.",
+      "submit": "Verbinden",
       "title": "Verbinden met OpenKara",
       "tooManyTries_one": "Te veel pogingen. Probeer het over {{count}} seconde opnieuw.",
       "tooManyTries_other": "Te veel pogingen. Probeer het over {{count}} seconden opnieuw.",

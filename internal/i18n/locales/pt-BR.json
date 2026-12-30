@@ -1381,9 +1381,12 @@
     "connect": {
       "body": "Digite o código mostrado no palco.",
       "code": "Código de pareamento",
+      "connected": "Conectado ao OpenKara.",
       "endedBody": "Para entrar de novo, digite o novo código mostrado no palco.",
       "endedTitle": "Esta sessão foi encerrada",
+      "incomplete": "Digite todos os 4 dígitos do código de pareamento.",
       "scanHint": "Sem código? Escaneie o QR code do palco com a câmera.",
+      "submit": "Conectar",
       "title": "Conectar ao OpenKara",
       "tooManyTries_many": "Muitas tentativas. Tente de novo em {{count}} segundos.",
       "tooManyTries_one": "Muitas tentativas. Tente de novo em {{count}} segundo.",

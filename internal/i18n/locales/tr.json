@@ -1376,9 +1376,12 @@
     "connect": {
       "body": "Sahnede gösterilen kodu girin.",
       "code": "Eşleştirme kodu",
+      "connected": "OpenKara’ya bağlanıldı.",
       "endedBody": "Yeniden katılmak için sahnede gösterilen yeni kodu girin.",
       "endedTitle": "Bu oturum sona erdi",
+      "incomplete": "Eşleştirme kodunun 4 rakamını da girin.",
       "scanHint": "Kodunuz yok mu? Sahnedeki QR kodunu kameranızla tarayın.",
+      "submit": "Bağlan",
       "title": "OpenKara'ya bağlan",
       "tooManyTries_one": "Çok fazla deneme yapıldı. {{count}} saniye sonra yeniden deneyin.",
       "tooManyTries_other": "Çok fazla deneme yapıldı. {{count}} saniye sonra yeniden deneyin.",
