@@ -44,21 +44,38 @@ func loadLocalLibrary(ctx context.Context, customPath string) (*LocalLibrary, er
 	if strings.TrimSpace(customPath) != "" {
 		return loadLocalCustomPath(customPath)
 	}
+	var native *LocalLibrary
 	if lib, ok := loadMacOSITLibrary(); ok && lib != nil && (len(lib.Tracks) > 0 || len(lib.CloudItems) > 0) {
-		return lib, nil
+		if len(lib.Tracks) > 0 {
+			return lib, nil
+		}
+		native = lib
 	}
 	if lib, ok, err := loadLocalLibraryXML(""); err == nil && ok && lib != nil && len(lib.Tracks) > 0 {
-		return lib, nil
+		return mergeNativeCloudLibrary(native, lib), nil
 	}
 	if lib, err := loadMacOSMusicAppLibrary(ctx); err == nil && lib != nil && len(lib.Tracks) > 0 {
-		return lib, nil
+		return mergeNativeCloudLibrary(native, lib), nil
 	}
 	for _, dir := range defaultMediaDirs() {
 		if lib, err := scanLocalMediaDir(dir); err == nil && lib != nil && len(lib.Tracks) > 0 {
-			return lib, nil
+			return mergeNativeCloudLibrary(native, lib), nil
 		}
 	}
+	if native != nil {
+		return native, nil
+	}
 	return &LocalLibrary{}, nil
+}
+
+func mergeNativeCloudLibrary(native, local *LocalLibrary) *LocalLibrary {
+	if native == nil {
+		return local
+	}
+	merged := *native
+	merged.Tracks = append(append([]LocalTrack{}, native.Tracks...), local.Tracks...)
+	merged.Playlists = append(append([]LocalPlaylist{}, native.Playlists...), local.Playlists...)
+	return &merged
 }
 
 func loadLocalLibraryXML(customPath string) (*LocalLibrary, bool, error) {
