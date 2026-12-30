@@ -31,14 +31,16 @@ type LocalTrack struct {
 }
 
 type LocalPlaylist struct {
-	ID       string
-	Name     string
-	TrackIDs []string
+	ID                string
+	Name              string
+	TrackIDs          []string
+	DistinguishedKind int
 }
 
 type LocalLibrary struct {
-	Tracks    []LocalTrack
-	Playlists []LocalPlaylist
+	Tracks     []LocalTrack
+	CloudItems []LocalTrack
+	Playlists  []LocalPlaylist
 }
 
 var supportedLocalExtensions = map[string]struct {

@@ -300,3 +300,31 @@ func TestContainerFor(t *testing.T) {
 		t.Errorf("empty defaults to mp4: got %q %q", ct, ext)
 	}
 }
+
+func TestFairPlayDetectionGuards(t *testing.T) {
+	if !looksEncryptedFairPlay([]byte("ftypM4A moovstsdencahdrsinf")) {
+		t.Fatal("expected enca+sinf to be detected as FairPlay")
+	}
+	if !looksEncryptedFairPlay([]byte("ftypM4A moovstsddrmsesdssinffrma")) {
+		t.Fatal("expected drms+sinf to be detected as FairPlay")
+	}
+	if !looksEncryptedFairPlay([]byte("ftypM4V moovstsddrmisinf")) {
+		t.Fatal("expected drmi+sinf to be detected as FairPlay")
+	}
+	if looksEncryptedFairPlay([]byte("ftypM4A moovstsdmp4aesds")) {
+		t.Fatal("plain mp4a should not be flagged as FairPlay")
+	}
+	if looksEncryptedFairPlay([]byte("ID3\x04\x00drms-random-mp3-bytes")) {
+		t.Fatal("mp3 without sinf should not be flagged as FairPlay")
+	}
+	for _, ct := range []string{"audio/x-m4p", "audio/m4p", "AUDIO/X-M4P; charset=binary", "video/x-m4v"} {
+		if !looksProtectedContentType(ct) {
+			t.Errorf("looksProtectedContentType(%q) = false, want true", ct)
+		}
+	}
+	for _, ct := range []string{"audio/mp4", "audio/x-m4a", "audio/mpeg", "audio/flac", ""} {
+		if looksProtectedContentType(ct) {
+			t.Errorf("looksProtectedContentType(%q) = true, want false", ct)
+		}
+	}
+}
