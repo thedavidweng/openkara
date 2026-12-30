@@ -75,3 +75,15 @@ type CloudTrack struct {
 	MatchStatus uint8  `json:"match_status,omitempty"`
 	Available   uint8  `json:"available,omitempty"`
 }
+
+// CloudPlaylist is one user or smart playlist from an account's iTunes /
+// iCloud Music Library (MZDaap containers).
+type CloudPlaylist struct {
+	AccountID   string `json:"account_id"`
+	AccountName string `json:"account_name"`
+	ContainerID uint32 `json:"container_id"`
+	Name        string `json:"name"`
+	TrackCount  uint32 `json:"track_count"`
+	Smart       bool   `json:"smart,omitempty"`
+	SpecialKind uint8  `json:"special_kind,omitempty"`
+}

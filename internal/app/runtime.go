@@ -199,6 +199,8 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	}
 	var itunesTokenProvider func(context.Context) (*itunes.NativeToken, error)
 	var itunesCloudTracksProvider func(context.Context, bool) ([]itunes.NativeCloudTrack, error)
+	var itunesCloudPlaylistsProvider func(context.Context, bool) ([]itunes.NativeCloudPlaylist, error)
+	var itunesCloudPlaylistTracksProvider func(context.Context, string, uint32) ([]uint32, error)
 	var itunesCloudTrackOpener func(context.Context, string, uint32, string) (nativemedia.Object, error)
 	if appleProvider != nil {
 		itunesTokenProvider = func(ctx context.Context) (*itunes.NativeToken, error) {
@@ -269,15 +271,54 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 			}
 			return combined, nil
 		}
+		itunesCloudPlaylistsProvider = func(ctx context.Context, forceRefresh bool) ([]itunes.NativeCloudPlaylist, error) {
+			accounts := appleProvider.Accounts()
+			if len(accounts) == 0 {
+				return nil, nil
+			}
+			ordered := make([]apple.Account, 0, len(accounts))
+			for _, a := range accounts {
+				if a.Default {
+					ordered = append(ordered, a)
+				}
+			}
+			for _, a := range accounts {
+				if !a.Default {
+					ordered = append(ordered, a)
+				}
+			}
+			var combined []itunes.NativeCloudPlaylist
+			for _, a := range ordered {
+				pls, err := appleProvider.CloudLibraryPlaylists(ctx, a.ID, forceRefresh)
+				if err != nil || len(pls) == 0 {
+					continue
+				}
+				for _, pl := range pls {
+					combined = append(combined, itunes.NativeCloudPlaylist{
+						AccountID:   pl.AccountID,
+						AccountName: pl.AccountName,
+						ContainerID: pl.ContainerID,
+						Name:        pl.Name,
+						TrackCount:  pl.TrackCount,
+						Smart:       pl.Smart,
+						SpecialKind: pl.SpecialKind,
+					})
+				}
+			}
+			return combined, nil
+		}
+		itunesCloudPlaylistTracksProvider = appleProvider.CloudPlaylistTrackIDs
 		itunesCloudTrackOpener = appleProvider.OpenCloudTrack
 	}
 	itunesSrc := itunes.New(itunes.Options{
-		Config:              cfg,
-		Credentials:         store,
-		AllowLoopback:       opts.AllowLoopbackHTTP,
-		TokenProvider:       itunesTokenProvider,
-		CloudTracksProvider: itunesCloudTracksProvider,
-		CloudTrackOpener:    itunesCloudTrackOpener,
+		Config:                      cfg,
+		Credentials:                 store,
+		AllowLoopback:               opts.AllowLoopbackHTTP,
+		TokenProvider:               itunesTokenProvider,
+		CloudTracksProvider:         itunesCloudTracksProvider,
+		CloudPlaylistsProvider:      itunesCloudPlaylistsProvider,
+		CloudPlaylistTracksProvider: itunesCloudPlaylistTracksProvider,
+		CloudTrackOpener:            itunesCloudTrackOpener,
 	})
 	if err := host.RegisterNativeMedia(itunesSrc); err != nil {
 		return fail(err)

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"unicode"
 
 	"github.com/thedavidweng/openkara/internal/lyrics"
 	"github.com/thedavidweng/openkara/internal/sourcehost"
@@ -127,58 +128,122 @@ func (s *Source) LoadArtwork(ctx context.Context, rawURL string) ([]byte, string
 }
 
 func (s *Source) lookupITunesSearchArtwork(ctx context.Context, tr LocalTrack) (string, error) {
+	countries := artworkSearchCountries(tr.Title + " " + tr.Artist + " " + tr.Album)
 	cleanTitle := lyrics.CleanLookupTitle(tr.Title)
-	if cleanTitle == "" {
-		return "", nil
+	for _, country := range countries {
+		if cleanTitle != "" {
+			term := cleanTitle
+			if tr.Artist != "" {
+				term = tr.Artist + " " + cleanTitle
+			}
+			if art := s.queryITunesArtwork(ctx, term, "song", country, cleanTitle, tr.Artist); art != "" {
+				return art, nil
+			}
+		}
+		if strings.TrimSpace(tr.Album) != "" {
+			term := strings.TrimSpace(tr.Album)
+			if tr.Artist != "" {
+				term = tr.Artist + " " + term
+			}
+			if art := s.queryITunesArtwork(ctx, term, "album", country, strings.TrimSpace(tr.Album), tr.Artist); art != "" {
+				return art, nil
+			}
+		}
 	}
-	term := cleanTitle
-	if tr.Artist != "" {
-		term = tr.Artist + " " + cleanTitle
+	return "", nil
+}
+
+func artworkSearchCountries(text string) []string {
+	var hasKana, hasHan bool
+	for _, r := range text {
+		if unicode.In(r, unicode.Hiragana, unicode.Katakana) {
+			hasKana = true
+		} else if unicode.Is(unicode.Han, r) {
+			hasHan = true
+		}
 	}
+	switch {
+	case hasKana:
+		return []string{"jp", ""}
+	case hasHan:
+		return []string{"tw", "cn", ""}
+	default:
+		return []string{""}
+	}
+}
+
+func (s *Source) queryITunesArtwork(ctx context.Context, term, entity, country, wantTitle, wantArtist string) string {
 	q := url.Values{
 		"term":   {term},
-		"entity": {"song"},
+		"entity": {entity},
 		"limit":  {"5"},
+	}
+	if country != "" {
+		q.Set("country", country)
 	}
 	searchURL := strings.TrimSuffix(s.searchBase, "/") + "/search?" + q.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, searchURL, nil)
 	if err != nil {
-		return "", err
+		return ""
 	}
 	req.Header.Set("User-Agent", appleWebUserAgent)
 	res, err := s.httpClient.Do(req)
 	if err != nil {
-		return "", err
+		return ""
 	}
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return "", nil
+		return ""
 	}
 	var payload struct {
 		Results []struct {
-			TrackName     string `json:"trackName"`
-			ArtistName    string `json:"artistName"`
-			ArtworkURL100 string `json:"artworkUrl100"`
+			TrackName      string `json:"trackName"`
+			CollectionName string `json:"collectionName"`
+			ArtistName     string `json:"artistName"`
+			ArtworkURL100  string `json:"artworkUrl100"`
 		} `json:"results"`
 	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, 2<<20)).Decode(&payload); err != nil {
-		return "", err
+		return ""
 	}
 	for _, item := range payload.Results {
 		if item.ArtworkURL100 == "" {
 			continue
 		}
-		if tr.Artist != "" && !lyrics.ArtistsOverlap(tr.Artist, []string{item.ArtistName}) {
+		if wantArtist != "" && !lyrics.ArtistsOverlap(wantArtist, []string{item.ArtistName}) {
 			continue
 		}
-		if !lyrics.TitleSimilar(cleanTitle, item.TrackName) {
+		candidateTitle := item.TrackName
+		if entity == "album" {
+			candidateTitle = item.CollectionName
+		}
+		if !lyrics.TitleSimilar(wantTitle, candidateTitle) {
 			continue
 		}
 		hiRes := strings.Replace(item.ArtworkURL100, "100x100bb", "600x600bb", 1)
 		if !allowedAppleMediaHost(hiRes, s.allowLoopback) {
 			continue
 		}
-		return hiRes, nil
+		return hiRes
 	}
-	return "", nil
+	return ""
+}
+
+func bestDAAPCoverTrack(tracks []NativeCloudTrack) (NativeCloudTrack, bool) {
+	if len(tracks) == 0 {
+		return NativeCloudTrack{}, false
+	}
+	// Prefer Purchased (1) or Matched (2) tracks with artist metadata so the
+	// public iTunes Search API reliably resolves official 600x600 cover art.
+	for _, tr := range tracks {
+		if (tr.MatchStatus == 1 || tr.MatchStatus == 2) && tr.Artist != "" && tr.Title != "" {
+			return tr, true
+		}
+	}
+	for _, tr := range tracks {
+		if tr.Artist != "" && tr.Title != "" {
+			return tr, true
+		}
+	}
+	return tracks[0], true
 }

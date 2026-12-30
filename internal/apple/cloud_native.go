@@ -4,7 +4,9 @@ package apple
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
+	"encoding/binary"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -14,6 +16,7 @@ import (
 	"time"
 
 	"github.com/SyngUp/amcore-hiro-go/account"
+	"github.com/SyngUp/amcore-hiro-go/cloudlibrary"
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/nativemedia"
 )
@@ -25,8 +28,11 @@ const (
 )
 
 type cloudLibraryCacheEntry struct {
-	tracks []CloudTrack
-	loaded time.Time
+	tracks     []CloudTrack
+	playlists  []CloudPlaylist
+	plTrackIDs map[uint32][]uint32
+	loaded     time.Time
+	plLoaded   time.Time
 }
 
 // CloudLibraryTracks lists songs from an account's iTunes / iCloud Music
@@ -98,11 +104,282 @@ func (p *Provider) CloudLibraryTracks(ctx context.Context, selector string, forc
 	if p.cloudCache == nil {
 		p.cloudCache = map[string]cloudLibraryCacheEntry{}
 	}
-	p.cloudCache[cacheKey] = cloudLibraryCacheEntry{tracks: tracks, loaded: time.Now()}
+	entry := p.cloudCache[cacheKey]
+	entry.tracks = tracks
+	entry.loaded = time.Now()
+	if forceRefresh {
+		entry.plTrackIDs = nil
+		entry.plLoaded = time.Time{}
+	}
+	p.cloudCache[cacheKey] = entry
 	p.mu.Unlock()
 
 	out := make([]CloudTrack, len(tracks))
 	copy(out, tracks)
+	return out, nil
+}
+
+func dmapNextTag(b []byte) (string, []byte, []byte, error) {
+	if len(b) < 8 {
+		return "", nil, nil, errors.New("truncated DMAP header")
+	}
+	n := binary.BigEndian.Uint32(b[4:8])
+	if uint64(n) > uint64(len(b)-8) {
+		return "", nil, nil, errors.New("truncated DMAP payload")
+	}
+	return string(b[:4]), b[8 : 8+int(n)], b[8+int(n):], nil
+}
+
+func dmapFields(b []byte) (map[string][]byte, error) {
+	f := map[string][]byte{}
+	for len(b) > 0 {
+		tag, p, rest, err := dmapNextTag(b)
+		if err != nil {
+			return nil, err
+		}
+		f[tag] = p
+		b = rest
+	}
+	return f, nil
+}
+
+func dmapU32(b []byte) uint32 {
+	if len(b) == 4 {
+		return binary.BigEndian.Uint32(b)
+	}
+	return 0
+}
+
+func dmapU8(b []byte) uint8 {
+	if len(b) == 1 {
+		return b[0]
+	}
+	return 0
+}
+
+func daapGunzip(hdr http.Header, raw []byte) ([]byte, error) {
+	if strings.EqualFold(hdr.Get("Content-Encoding"), "gzip") || (len(raw) >= 2 && raw[0] == 0x1f && raw[1] == 0x8b) {
+		gr, err := gzip.NewReader(bytes.NewReader(raw))
+		if err != nil {
+			return nil, err
+		}
+		defer gr.Close()
+		return io.ReadAll(gr)
+	}
+	return raw, nil
+}
+
+func (p *Provider) daapPost(ctx context.Context, selector, path string, formBody string) (map[string][]byte, string, string, error) {
+	if err := p.checkOpen(); err != nil {
+		return nil, "", "", err
+	}
+	if selector == "" {
+		selector = p.defaultAccountID()
+	}
+	if selector == "" {
+		if list := p.Accounts(); len(list) > 0 {
+			selector = list[0].ID
+		}
+	}
+	cli, info, err := p.client.Manager().Account(selector)
+	if err != nil {
+		return nil, "", "", err
+	}
+	cl, err := cli.CloudLibrary()
+	if err != nil {
+		return nil, "", "", err
+	}
+	daapInfo, err := cl.DAAPSession(ctx)
+	if err != nil {
+		return nil, "", "", err
+	}
+	store := cli.StoreClient()
+	if store == nil {
+		return nil, "", "", errors.New("apple: store client unavailable")
+	}
+	if _, err := store.EnsureSAP(ctx); err != nil {
+		return nil, "", "", err
+	}
+	body := fmt.Sprintf("session-id=%d&revision-number=%d", daapInfo.SessionID, daapInfo.Revision)
+	if formBody != "" {
+		body += "&" + formBody
+	}
+	headers := map[string]string{
+		"Client-Cloud-DAAP-Version":     cloudlibrary.DefaultDAAPCloudVersion,
+		"Client-DAAP-Version":           cloudlibrary.DefaultDAAPVersion,
+		"Client-iTunes-Sharing-Version": cloudlibrary.DefaultSharingVersion,
+		"X-DAAP-Supported-Features":     cloudlibrary.DefaultDAAPFeatures,
+		"X-Apple-itre":                  "0",
+		"Accept-Encoding":               "gzip",
+		"Content-Type":                  "application/x-www-form-urlencoded",
+	}
+	target := strings.TrimRight(cloudlibrary.DefaultDAAPBase, "/") + "/WebObjects/MZDaap.woa/daap/" + strings.TrimLeft(path, "/")
+	status, hdr, raw, err := store.RequestWithOptions(ctx, cli.Session(), http.MethodPost, target, headers, []byte(body), account.RequestOptions{NoSign: false})
+	if err != nil {
+		return nil, "", "", err
+	}
+	if status != http.StatusOK {
+		return nil, "", "", fmt.Errorf("apple: MZDaap %s returned HTTP %d", path, status)
+	}
+	decoded, err := daapGunzip(hdr, raw)
+	if err != nil {
+		return nil, "", "", err
+	}
+	_, payload, _, err := dmapNextTag(decoded)
+	if err != nil {
+		return nil, "", "", err
+	}
+	fields, err := dmapFields(payload)
+	if err != nil {
+		return nil, "", "", err
+	}
+	return fields, info.ID, info.Name, nil
+}
+
+// CloudLibraryPlaylists lists user and smart playlists from an account's
+// iTunes / iCloud Music Library via MZDaap containers.
+func (p *Provider) CloudLibraryPlaylists(ctx context.Context, selector string, forceRefresh bool) ([]CloudPlaylist, error) {
+	if err := p.checkOpen(); err != nil {
+		return nil, err
+	}
+	if selector == "" {
+		selector = p.defaultAccountID()
+	}
+	if selector == "" {
+		if list := p.Accounts(); len(list) > 0 {
+			selector = list[0].ID
+		}
+	}
+	_, info, err := p.client.Manager().Account(selector)
+	if err != nil {
+		return nil, err
+	}
+	cacheKey := info.ID
+	if !forceRefresh {
+		p.mu.Lock()
+		entry, ok := p.cloudCache[cacheKey]
+		p.mu.Unlock()
+		if ok && !entry.plLoaded.IsZero() && time.Since(entry.plLoaded) < cloudLibraryCacheTTL {
+			out := make([]CloudPlaylist, len(entry.playlists))
+			copy(out, entry.playlists)
+			return out, nil
+		}
+	}
+
+	fields, accID, accName, err := p.daapPost(ctx, selector, "databases/1/containers", "meta=all")
+	if err != nil {
+		return nil, err
+	}
+	var playlists []CloudPlaylist
+	for mlcl := fields["mlcl"]; len(mlcl) > 0; {
+		tag, itemRaw, rest, err := dmapNextTag(mlcl)
+		if err != nil || tag != "mlit" {
+			break
+		}
+		mlcl = rest
+		item, err := dmapFields(itemRaw)
+		if err != nil {
+			continue
+		}
+		id := dmapU32(item["miid"])
+		name := strings.TrimSpace(string(item["minm"]))
+		count := dmapU32(item["mimc"])
+		isBase := dmapU8(item["abpl"]) != 0
+		isFolder := dmapU8(item["aeFP"]) != 0 || dmapU8(item["mhcq"]) != 0 || dmapU32(item["aePP"]) != 0
+		special := dmapU8(item["aePS"])
+		isSmart := dmapU8(item["aeSP"]) != 0
+		if id == 0 || name == "" || isBase || isFolder {
+			continue
+		}
+		// Skip non-music system playlists (Movies, TV Shows, Podcasts, Books, etc.)
+		// while keeping user playlists (0), Purchases (16), and Favourite/Loved Songs (52).
+		if special != 0 && special != 16 && special != 52 && special != 6 {
+			continue
+		}
+		playlists = append(playlists, CloudPlaylist{
+			AccountID:   accID,
+			AccountName: accName,
+			ContainerID: id,
+			Name:        name,
+			TrackCount:  count,
+			Smart:       isSmart,
+			SpecialKind: special,
+		})
+	}
+
+	p.mu.Lock()
+	if p.cloudCache == nil {
+		p.cloudCache = map[string]cloudLibraryCacheEntry{}
+	}
+	entry := p.cloudCache[cacheKey]
+	entry.playlists = playlists
+	entry.plLoaded = time.Now()
+	if forceRefresh {
+		entry.plTrackIDs = nil
+	}
+	p.cloudCache[cacheKey] = entry
+	p.mu.Unlock()
+
+	out := make([]CloudPlaylist, len(playlists))
+	copy(out, playlists)
+	return out, nil
+}
+
+// CloudPlaylistTrackIDs returns the ordered MZDaap CloudIDs belonging to one
+// iCloud Music Library playlist container.
+func (p *Provider) CloudPlaylistTrackIDs(ctx context.Context, accountID string, containerID uint32) ([]uint32, error) {
+	if err := p.checkOpen(); err != nil {
+		return nil, err
+	}
+	if containerID == 0 {
+		return nil, nil
+	}
+	p.mu.Lock()
+	if entry, ok := p.cloudCache[accountID]; ok && entry.plTrackIDs != nil {
+		if ids, found := entry.plTrackIDs[containerID]; found {
+			out := make([]uint32, len(ids))
+			copy(out, ids)
+			p.mu.Unlock()
+			return out, nil
+		}
+	}
+	p.mu.Unlock()
+
+	path := fmt.Sprintf("databases/1/containers/%d/items", containerID)
+	fields, accID, _, err := p.daapPost(ctx, accountID, path, "type=music&meta=dmap.itemid,dmap.containeritemid")
+	if err != nil {
+		return nil, err
+	}
+	var ids []uint32
+	for mlcl := fields["mlcl"]; len(mlcl) > 0; {
+		tag, itemRaw, rest, err := dmapNextTag(mlcl)
+		if err != nil || tag != "mlit" {
+			break
+		}
+		mlcl = rest
+		item, err := dmapFields(itemRaw)
+		if err != nil {
+			continue
+		}
+		if id := dmapU32(item["miid"]); id != 0 {
+			ids = append(ids, id)
+		}
+	}
+
+	p.mu.Lock()
+	if p.cloudCache == nil {
+		p.cloudCache = map[string]cloudLibraryCacheEntry{}
+	}
+	entry := p.cloudCache[accID]
+	if entry.plTrackIDs == nil {
+		entry.plTrackIDs = map[uint32][]uint32{}
+	}
+	entry.plTrackIDs[containerID] = ids
+	p.cloudCache[accID] = entry
+	p.mu.Unlock()
+
+	out := make([]uint32, len(ids))
+	copy(out, ids)
 	return out, nil
 }
 

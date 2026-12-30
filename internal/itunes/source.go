@@ -61,52 +61,76 @@ type NativeCloudTrack struct {
 	Available   uint8
 }
 
+type NativeCloudPlaylist struct {
+	AccountID   string
+	AccountName string
+	ContainerID uint32
+	Name        string
+	TrackCount  uint32
+	Smart       bool
+	SpecialKind uint8
+}
+
+type resolvedDAAPPlaylist struct {
+	playlist NativeCloudPlaylist
+	tracks   []NativeCloudTrack
+}
+
 type Options struct {
-	Config              *config.Manager
-	Credentials         credentials.Store
-	HTTPClient          *http.Client
-	AllowLoopback       bool
-	WebBaseURL          string
-	APIBaseURL          string
-	AMPBaseURL          string
-	PlaybackURL         string
-	SearchBaseURL       string
-	TokenProvider       func(ctx context.Context) (*NativeToken, error)
-	CloudTracksProvider func(ctx context.Context, forceRefresh bool) ([]NativeCloudTrack, error)
-	CloudTrackOpener    func(ctx context.Context, accountID string, cloudID uint32, format string) (nativemedia.Object, error)
+	Config                      *config.Manager
+	Credentials                 credentials.Store
+	HTTPClient                  *http.Client
+	AllowLoopback               bool
+	WebBaseURL                  string
+	APIBaseURL                  string
+	AMPBaseURL                  string
+	PlaybackURL                 string
+	SearchBaseURL               string
+	TokenProvider               func(ctx context.Context) (*NativeToken, error)
+	CloudTracksProvider         func(ctx context.Context, forceRefresh bool) ([]NativeCloudTrack, error)
+	CloudPlaylistsProvider      func(ctx context.Context, forceRefresh bool) ([]NativeCloudPlaylist, error)
+	CloudPlaylistTracksProvider func(ctx context.Context, accountID string, containerID uint32) ([]uint32, error)
+	CloudTrackOpener            func(ctx context.Context, accountID string, cloudID uint32, format string) (nativemedia.Object, error)
 }
 
 // Source implements both sourcehost.BuiltinSource and nativemedia.Backend for
 // unencrypted local iTunes/Music.app libraries and optional unencrypted iCloud
 // Music Library assets.
 type Source struct {
-	cfg                 *config.Manager
-	creds               credentials.Store
-	httpClient          *http.Client
-	allowLoopback       bool
-	webBase             string
-	apiBase             string
-	ampBase             string
-	playbackURL         string
-	searchBase          string
-	tokenProvider       func(ctx context.Context) (*NativeToken, error)
-	cloudTracksProvider func(ctx context.Context, forceRefresh bool) ([]NativeCloudTrack, error)
-	cloudTrackOpener    func(ctx context.Context, accountID string, cloudID uint32, format string) (nativemedia.Object, error)
+	cfg                         *config.Manager
+	creds                       credentials.Store
+	httpClient                  *http.Client
+	allowLoopback               bool
+	webBase                     string
+	apiBase                     string
+	ampBase                     string
+	playbackURL                 string
+	searchBase                  string
+	tokenProvider               func(ctx context.Context) (*NativeToken, error)
+	cloudTracksProvider         func(ctx context.Context, forceRefresh bool) ([]NativeCloudTrack, error)
+	cloudPlaylistsProvider      func(ctx context.Context, forceRefresh bool) ([]NativeCloudPlaylist, error)
+	cloudPlaylistTracksProvider func(ctx context.Context, accountID string, containerID uint32) ([]uint32, error)
+	cloudTrackOpener            func(ctx context.Context, accountID string, cloudID uint32, format string) (nativemedia.Object, error)
 
-	mu            sync.Mutex
-	enabled       bool
-	local         *LocalLibrary
-	localLoaded   time.Time
-	localIndex    map[string]LocalTrack
-	daapTracks    []NativeCloudTrack
-	daapIndex     map[string]NativeCloudTrack
-	daapLoaded    time.Time
-	daapForceNext bool
-	artworkMiss   map[string]bool
-	cloud         *cloudSession
-	challenges    map[string]time.Time
-	devToken      string
-	devTokenExp   int64
+	mu              sync.Mutex
+	enabled         bool
+	local           *LocalLibrary
+	localLoaded     time.Time
+	localIndex      map[string]LocalTrack
+	localCloudIndex map[string]LocalTrack
+	daapTracks      []NativeCloudTrack
+	daapIndex       map[string]NativeCloudTrack
+	daapByFullMeta  map[string]NativeCloudTrack
+	daapByTitleArt  map[string]NativeCloudTrack
+	daapLoaded      time.Time
+	daapPlaylists   []resolvedDAAPPlaylist
+	daapPlLoaded    time.Time
+	daapForceNext   bool
+	artworkMiss     map[string]bool
+	cloud           *cloudSession
+	challenges      map[string]time.Time
+	devToken        string
+	devTokenExp     int64
 }
 
 func New(opts Options) *Source {
@@ -143,23 +167,28 @@ func New(opts Options) *Source {
 		enabled = c.EffectiveITunesSourceEnabled()
 	}
 	s := &Source{
-		cfg:                 opts.Config,
-		creds:               opts.Credentials,
-		httpClient:          client,
-		allowLoopback:       opts.AllowLoopback,
-		webBase:             webBase,
-		apiBase:             apiBase,
-		ampBase:             ampBase,
-		playbackURL:         playbackURL,
-		searchBase:          searchBase,
-		tokenProvider:       opts.TokenProvider,
-		cloudTracksProvider: opts.CloudTracksProvider,
-		cloudTrackOpener:    opts.CloudTrackOpener,
-		enabled:             enabled,
-		localIndex:          map[string]LocalTrack{},
-		daapIndex:           map[string]NativeCloudTrack{},
-		artworkMiss:         map[string]bool{},
-		challenges:          map[string]time.Time{},
+		cfg:                         opts.Config,
+		creds:                       opts.Credentials,
+		httpClient:                  client,
+		allowLoopback:               opts.AllowLoopback,
+		webBase:                     webBase,
+		apiBase:                     apiBase,
+		ampBase:                     ampBase,
+		playbackURL:                 playbackURL,
+		searchBase:                  searchBase,
+		tokenProvider:               opts.TokenProvider,
+		cloudTracksProvider:         opts.CloudTracksProvider,
+		cloudPlaylistsProvider:      opts.CloudPlaylistsProvider,
+		cloudPlaylistTracksProvider: opts.CloudPlaylistTracksProvider,
+		cloudTrackOpener:            opts.CloudTrackOpener,
+		enabled:                     enabled,
+		localIndex:                  map[string]LocalTrack{},
+		localCloudIndex:             map[string]LocalTrack{},
+		daapIndex:                   map[string]NativeCloudTrack{},
+		daapByFullMeta:              map[string]NativeCloudTrack{},
+		daapByTitleArt:              map[string]NativeCloudTrack{},
+		artworkMiss:                 map[string]bool{},
+		challenges:                  map[string]time.Time{},
 	}
 	s.restoreStoredCloudSession()
 	return s
@@ -325,10 +354,24 @@ func (s *Source) Refresh(_ context.Context) error {
 	s.local = nil
 	s.localLoaded = time.Time{}
 	s.daapLoaded = time.Time{}
+	s.daapPlLoaded = time.Time{}
+	s.daapPlaylists = nil
 	s.daapForceNext = true
 	s.artworkMiss = map[string]bool{}
 	s.mu.Unlock()
 	return nil
+}
+
+func normMetaPart(v string) string {
+	return strings.ToLower(strings.TrimSpace(v))
+}
+
+func trackFullMetaKey(title, artist, album string) string {
+	return normMetaPart(title) + "\x00" + normMetaPart(artist) + "\x00" + normMetaPart(album)
+}
+
+func trackTitleArtKey(title, artist string) string {
+	return normMetaPart(title) + "\x00" + normMetaPart(artist)
 }
 
 func (s *Source) ensureNativeCloudTracks(ctx context.Context) []NativeCloudTrack {
@@ -351,16 +394,100 @@ func (s *Source) ensureNativeCloudTracks(ctx context.Context) []NativeCloudTrack
 		return nil
 	}
 	idx := make(map[string]NativeCloudTrack, len(tracks))
+	byFull := make(map[string]NativeCloudTrack, len(tracks))
+	byTA := make(map[string]NativeCloudTrack, len(tracks))
 	for _, tr := range tracks {
 		idx[daapTrackKey(tr.AccountID, tr.CloudID)] = tr
+		fk := trackFullMetaKey(tr.Title, tr.Artist, tr.Album)
+		if _, exists := byFull[fk]; !exists {
+			byFull[fk] = tr
+		}
+		tk := trackTitleArtKey(tr.Title, tr.Artist)
+		if _, exists := byTA[tk]; !exists {
+			byTA[tk] = tr
+		}
 	}
 	s.mu.Lock()
 	s.daapTracks = tracks
 	s.daapIndex = idx
+	s.daapByFullMeta = byFull
+	s.daapByTitleArt = byTA
 	s.daapLoaded = time.Now()
 	s.daapForceNext = false
 	s.mu.Unlock()
 	return tracks
+}
+
+func (s *Source) ensureNativeCloudPlaylists(ctx context.Context) []resolvedDAAPPlaylist {
+	s.mu.Lock()
+	plProvider := s.cloudPlaylistsProvider
+	itemsProvider := s.cloudPlaylistTracksProvider
+	if plProvider == nil || itemsProvider == nil {
+		s.mu.Unlock()
+		return nil
+	}
+	force := s.daapForceNext
+	if !force && !s.daapPlLoaded.IsZero() && time.Since(s.daapPlLoaded) < daapCacheTTL {
+		out := s.daapPlaylists
+		s.mu.Unlock()
+		return out
+	}
+	s.mu.Unlock()
+
+	tracks := s.ensureNativeCloudTracks(ctx)
+	if len(tracks) == 0 {
+		return nil
+	}
+	pls, err := plProvider(ctx, force)
+	if err != nil || len(pls) == 0 {
+		return nil
+	}
+
+	s.mu.Lock()
+	idx := s.daapIndex
+	s.mu.Unlock()
+
+	results := make([]resolvedDAAPPlaylist, len(pls))
+	sem := make(chan struct{}, 6)
+	var wg sync.WaitGroup
+	for i, pl := range pls {
+		wg.Add(1)
+		go func(pos int, p NativeCloudPlaylist) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			ids, err := itemsProvider(ctx, p.AccountID, p.ContainerID)
+			if err != nil || len(ids) == 0 {
+				return
+			}
+			resolved := make([]NativeCloudTrack, 0, len(ids))
+			for _, cid := range ids {
+				if tr, ok := idx[daapTrackKey(p.AccountID, cid)]; ok {
+					resolved = append(resolved, tr)
+				}
+			}
+			if len(resolved) > 0 {
+				results[pos] = resolvedDAAPPlaylist{playlist: p, tracks: resolved}
+			}
+		}(i, pl)
+	}
+	wg.Wait()
+
+	out := make([]resolvedDAAPPlaylist, 0, len(results))
+	for _, r := range results {
+		if len(r.tracks) > 0 {
+			out = append(out, r)
+		}
+	}
+	s.mu.Lock()
+	s.daapPlaylists = out
+	s.daapPlLoaded = time.Now()
+	s.mu.Unlock()
+	return out
+}
+
+func daapPlaylistID(accountID string, containerID uint32) string {
+	return "daap:pl:" + accountID + ":" + strconv.FormatUint(uint64(containerID), 10)
 }
 
 func daapTrackKey(accountID string, cloudID uint32) string {
@@ -564,12 +691,96 @@ func (s *Source) ensureLocalLibrary(ctx context.Context) (*LocalLibrary, error) 
 	for _, tr := range lib.Tracks {
 		idx[tr.ID] = tr
 	}
+	cloudIdx := make(map[string]LocalTrack, len(lib.CloudItems))
+	for _, tr := range lib.CloudItems {
+		cloudIdx[tr.ID] = tr
+	}
 	s.mu.Lock()
 	s.local = lib
 	s.localIndex = idx
+	s.localCloudIndex = cloudIdx
 	s.localLoaded = time.Now()
 	s.mu.Unlock()
 	return lib, nil
+}
+
+type resolvedPlaylistEntry struct {
+	local *LocalTrack
+	daap  *NativeCloudTrack
+}
+
+func (s *Source) resolveLocalPlaylistEntries(pl LocalPlaylist) []resolvedPlaylistEntry {
+	s.mu.Lock()
+	localIdx := s.localIndex
+	cloudIdx := s.localCloudIndex
+	byFull := s.daapByFullMeta
+	byTA := s.daapByTitleArt
+	s.mu.Unlock()
+
+	out := make([]resolvedPlaylistEntry, 0, len(pl.TrackIDs))
+	for _, id := range pl.TrackIDs {
+		if tr, ok := localIdx[id]; ok {
+			cp := tr
+			out = append(out, resolvedPlaylistEntry{local: &cp})
+			continue
+		}
+		if len(byFull) == 0 && len(byTA) == 0 {
+			continue
+		}
+		if ctr, ok := cloudIdx[id]; ok {
+			if match, found := byFull[trackFullMetaKey(ctr.Title, ctr.Artist, ctr.Album)]; found {
+				cp := match
+				out = append(out, resolvedPlaylistEntry{daap: &cp})
+				continue
+			}
+			if match, found := byTA[trackTitleArtKey(ctr.Title, ctr.Artist)]; found {
+				cp := match
+				out = append(out, resolvedPlaylistEntry{daap: &cp})
+				continue
+			}
+		}
+	}
+	return out
+}
+
+func bestHybridCoverArtwork(entries []resolvedPlaylistEntry) any {
+	var cloudCandidates []NativeCloudTrack
+	for _, e := range entries {
+		if e.local != nil {
+			return localArtworkResource(e.local.ID)
+		}
+		if e.daap != nil {
+			cloudCandidates = append(cloudCandidates, *e.daap)
+		}
+	}
+	if cov, ok := bestDAAPCoverTrack(cloudCandidates); ok {
+		return daapArtworkResource(daapTrackKey(cov.AccountID, cov.CloudID))
+	}
+	return nil
+}
+
+func paginateHybridEntries(entries []resolvedPlaylistEntry, offset int) ([]map[string]any, *string) {
+	if offset < 0 {
+		offset = 0
+	}
+	if offset >= len(entries) {
+		return []map[string]any{}, nil
+	}
+	end := min(offset+pageLimit, len(entries))
+	items := make([]map[string]any, 0, end-offset)
+	for _, e := range entries[offset:end] {
+		if e.local != nil {
+			items = append(items, localTrackToWire(*e.local))
+		} else if e.daap != nil {
+			items = append(items, daapTrackToWire(*e.daap))
+		}
+	}
+	var nextCursor *string
+	if end < len(entries) {
+		c := "local:" + strconv.Itoa(end)
+		nextCursor = &c
+	}
+	return items, nextCursor
 }
 
 func localTrackToWire(tr LocalTrack) map[string]any {
@@ -901,7 +1112,24 @@ func (s *Source) handlePlaylists(ctx context.Context, _ string) (map[string]any,
 	if err != nil {
 		return nil, err
 	}
+	daapTracks := s.ensureNativeCloudTracks(ctx)
+	daapPls := s.ensureNativeCloudPlaylists(ctx)
+
 	var items []map[string]any
+	if len(daapTracks) > 0 {
+		var art any
+		if cov, ok := bestDAAPCoverTrack(daapTracks); ok {
+			art = daapArtworkResource(daapTrackKey(cov.AccountID, cov.CloudID))
+		}
+		items = append(items, map[string]any{
+			"id":          "icloud:daap",
+			"name":        "iCloud Music Library",
+			"description": "iTunes Match and iCloud Music Library",
+			"artwork":     art,
+			"track_count": len(daapTracks),
+			"section":     "personal",
+		})
+	}
 	if len(lib.Tracks) > 0 {
 		items = append(items, map[string]any{
 			"id":          "local:all",
@@ -912,59 +1140,117 @@ func (s *Source) handlePlaylists(ctx context.Context, _ string) (map[string]any,
 			"section":     "personal",
 		})
 	}
-	for _, pl := range lib.Playlists {
-		var plArt any
-		if len(pl.TrackIDs) > 0 {
-			plArt = localArtworkResource(pl.TrackIDs[0])
+
+	type playlistCard struct {
+		priority int // lower comes first (e.g. Favourite Songs)
+		count    int
+		item     map[string]any
+	}
+	byName := map[string]playlistCard{}
+	var order []string
+	upsert := func(name string, card playlistCard) {
+		key := normMetaPart(name)
+		if existing, ok := byName[key]; ok {
+			if card.count > existing.count {
+				byName[key] = card
+			}
+			return
 		}
-		items = append(items, map[string]any{
-			"id":          "local:pl:" + pl.ID,
-			"name":        pl.Name,
-			"description": nil,
-			"artwork":     plArt,
-			"track_count": len(pl.TrackIDs),
-			"section":     "personal",
+		byName[key] = card
+		order = append(order, key)
+	}
+
+	// Add MZDaap server-materialized playlists first (cross-platform).
+	for _, rpl := range daapPls {
+		var art any
+		if cov, ok := bestDAAPCoverTrack(rpl.tracks); ok {
+			art = daapArtworkResource(daapTrackKey(cov.AccountID, cov.CloudID))
+		}
+		prio := 1
+		if rpl.playlist.SpecialKind == 52 || strings.EqualFold(rpl.playlist.Name, "Favourite Songs") || strings.EqualFold(rpl.playlist.Name, "Favorite Songs") {
+			prio = 0
+		}
+		upsert(rpl.playlist.Name, playlistCard{
+			priority: prio,
+			count:    len(rpl.tracks),
+			item: map[string]any{
+				"id":          daapPlaylistID(rpl.playlist.AccountID, rpl.playlist.ContainerID),
+				"name":        rpl.playlist.Name,
+				"description": nil,
+				"artwork":     art,
+				"track_count": len(rpl.tracks),
+				"section":     "personal",
+			},
 		})
 	}
-	if daapTracks := s.ensureNativeCloudTracks(ctx); len(daapTracks) > 0 {
-		first := daapTracks[0]
-		items = append(items, map[string]any{
-			"id":          "icloud:daap",
-			"name":        "iCloud Music Library",
-			"description": "iTunes Match and iCloud Music Library",
-			"artwork":     daapArtworkResource(daapTrackKey(first.AccountID, first.CloudID)),
-			"track_count": len(daapTracks),
-			"section":     "personal",
-		})
-	} else if cred := s.currentCloudSession(ctx); cred != nil {
-		items = append(items, map[string]any{
-			"id":          "icloud:all",
-			"name":        "iCloud Music Library",
-			"description": "Unencrypted uploads and DRM-free matches",
-			"artwork":     nil,
-			"track_count": nil,
-			"section":     "personal",
-		})
-		var resp struct {
-			Data []appleMediaObject `json:"data"`
+
+	// Add ITLibrary / XML playlists (including locally evaluated Smart Playlists)
+	// with cloud-only items resolved to playable MZDaap tracks when signed in.
+	for _, pl := range lib.Playlists {
+		entries := s.resolveLocalPlaylistEntries(pl)
+		if len(entries) == 0 {
+			continue
 		}
-		if err := s.appleAPI(ctx, s.apiBase, "me/library/playlists", url.Values{"limit": {"50"}}, cred, false, &resp); err == nil {
-			for _, pl := range resp.Data {
-				if pl.Attributes.Name == "" {
-					continue
+		prio := 1
+		if pl.DistinguishedKind == 52 || strings.EqualFold(pl.Name, "Favourite Songs") || strings.EqualFold(pl.Name, "Favorite Songs") {
+			prio = 0
+		}
+		upsert(pl.Name, playlistCard{
+			priority: prio,
+			count:    len(entries),
+			item: map[string]any{
+				"id":          "local:pl:" + pl.ID,
+				"name":        pl.Name,
+				"description": nil,
+				"artwork":     bestHybridCoverArtwork(entries),
+				"track_count": len(entries),
+				"section":     "personal",
+			},
+		})
+	}
+
+	for _, key := range order {
+		if c := byName[key]; c.priority == 0 {
+			items = append(items, c.item)
+		}
+	}
+	for _, key := range order {
+		if c := byName[key]; c.priority != 0 {
+			items = append(items, c.item)
+		}
+	}
+
+	if len(daapTracks) == 0 {
+		if cred := s.currentCloudSession(ctx); cred != nil {
+			items = append(items, map[string]any{
+				"id":          "icloud:all",
+				"name":        "iCloud Music Library",
+				"description": "Unencrypted uploads and DRM-free matches",
+				"artwork":     nil,
+				"track_count": nil,
+				"section":     "personal",
+			})
+			var resp struct {
+				Data []appleMediaObject `json:"data"`
+			}
+			if err := s.appleAPI(ctx, s.apiBase, "me/library/playlists", url.Values{"limit": {"50"}}, cred, false, &resp); err == nil {
+				for _, pl := range resp.Data {
+					if pl.Attributes.Name == "" {
+						continue
+					}
+					var art any
+					if pl.Attributes.Artwork != nil {
+						art = appleArtworkResource(pl.Attributes.Artwork.URL)
+					}
+					items = append(items, map[string]any{
+						"id":          "icloud:pl:" + pl.ID,
+						"name":        pl.Attributes.Name,
+						"description": nil,
+						"artwork":     art,
+						"track_count": pl.Attributes.TrackCount,
+						"section":     "personal",
+					})
 				}
-				var art any
-				if pl.Attributes.Artwork != nil {
-					art = appleArtworkResource(pl.Attributes.Artwork.URL)
-				}
-				items = append(items, map[string]any{
-					"id":          "icloud:pl:" + pl.ID,
-					"name":        pl.Attributes.Name,
-					"description": nil,
-					"artwork":     art,
-					"track_count": pl.Attributes.TrackCount,
-					"section":     "personal",
-				})
 			}
 		}
 	}
@@ -1009,25 +1295,46 @@ func (s *Source) handlePlaylistTracks(ctx context.Context, playlistID, cursor st
 		if found == nil {
 			return nil, errors.New("itunes: playlist not found")
 		}
-		s.mu.Lock()
-		idx := s.localIndex
-		s.mu.Unlock()
-		tracks := make([]LocalTrack, 0, len(found.TrackIDs))
-		for _, id := range found.TrackIDs {
-			if tr, ok := idx[id]; ok {
-				tracks = append(tracks, tr)
-			}
-		}
+		_ = s.ensureNativeCloudTracks(ctx)
+		entries := s.resolveLocalPlaylistEntries(*found)
 		off := 0
 		if strings.HasPrefix(cursor, "local:") {
 			off, _ = strconv.Atoi(strings.TrimPrefix(cursor, "local:"))
 		}
-		items, next := paginateLocal(tracks, off)
+		items, next := paginateHybridEntries(entries, off)
 		return map[string]any{
 			"playlist": map[string]any{
 				"id":          playlistID,
 				"name":        found.Name,
-				"track_count": len(tracks),
+				"track_count": len(entries),
+				"section":     "personal",
+			},
+			"items":       items,
+			"next_cursor": next,
+		}, nil
+	}
+	if strings.HasPrefix(playlistID, "daap:pl:") {
+		pls := s.ensureNativeCloudPlaylists(ctx)
+		var found *resolvedDAAPPlaylist
+		for i := range pls {
+			if daapPlaylistID(pls[i].playlist.AccountID, pls[i].playlist.ContainerID) == playlistID {
+				found = &pls[i]
+				break
+			}
+		}
+		if found == nil {
+			return nil, errors.New("itunes: playlist not found")
+		}
+		off := 0
+		if strings.HasPrefix(cursor, "daap:") {
+			off, _ = strconv.Atoi(strings.TrimPrefix(cursor, "daap:"))
+		}
+		items, next := paginateDAAP(found.tracks, off)
+		return map[string]any{
+			"playlist": map[string]any{
+				"id":          playlistID,
+				"name":        found.playlist.Name,
+				"track_count": len(found.tracks),
 				"section":     "personal",
 			},
 			"items":       items,

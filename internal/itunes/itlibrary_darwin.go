@@ -50,6 +50,7 @@ var itLibraryOnce struct {
 	selBitrate                    objc.SEL
 	selKind                       objc.SEL
 	selIsMaster                   objc.SEL
+	selIsVisible                  objc.SEL
 	selDistinguishedKind          objc.SEL
 	selItems                      objc.SEL
 }
@@ -101,6 +102,7 @@ func loadITLibraryFramework() bool {
 		itLibraryOnce.selBitrate = objc.RegisterName("bitrate")
 		itLibraryOnce.selKind = objc.RegisterName("kind")
 		itLibraryOnce.selIsMaster = objc.RegisterName("isMaster")
+		itLibraryOnce.selIsVisible = objc.RegisterName("isVisible")
 		itLibraryOnce.selDistinguishedKind = objc.RegisterName("distinguishedKind")
 		itLibraryOnce.selItems = objc.RegisterName("items")
 		itLibraryOnce.ok = true
@@ -170,6 +172,7 @@ func loadMacOSITLibrary() (*LocalLibrary, bool) {
 	itemCount := int(items.Send(itLibraryOnce.selCount))
 	out := &LocalLibrary{}
 	trackByID := make(map[string]struct{}, itemCount)
+	cloudByID := make(map[string]struct{})
 
 	for i := 0; i < itemCount; i++ {
 		item := items.Send(itLibraryOnce.selObjectAtIndex, uintptr(i))
@@ -181,23 +184,6 @@ func loadMacOSITLibrary() (*LocalLibrary, bool) {
 			continue
 		}
 		if byte(item.Send(itLibraryOnce.selIsDRMProtected)) != 0 {
-			continue
-		}
-		locURL := item.Send(itLibraryOnce.selLocation)
-		if locURL == 0 {
-			continue
-		}
-		filePath := goStringFromNS(locURL.Send(itLibraryOnce.selPath))
-		if filePath == "" {
-			continue
-		}
-		kind := goStringFromNS(item.Send(itLibraryOnce.selKind))
-		ext, ok := isUnencryptedLocalAudio(kind, filePath, false, false)
-		if !ok {
-			continue
-		}
-		fi, err := os.Stat(filePath)
-		if err != nil || !fi.Mode().IsRegular() {
 			continue
 		}
 		idNum := item.Send(itLibraryOnce.selPersistentID)
@@ -217,6 +203,7 @@ func loadMacOSITLibrary() (*LocalLibrary, bool) {
 		if album := item.Send(itLibraryOnce.selAlbum); album != 0 {
 			albumTitle = strings.TrimSpace(goStringFromNS(album.Send(itLibraryOnce.selTitle)))
 		}
+		kind := goStringFromNS(item.Send(itLibraryOnce.selKind))
 		tr := LocalTrack{
 			ID:           id,
 			PersistentID: id,
@@ -226,12 +213,34 @@ func loadMacOSITLibrary() (*LocalLibrary, bool) {
 			DurationMS:   uint64(item.Send(itLibraryOnce.selTotalTime)),
 			Year:         uint32(item.Send(itLibraryOnce.selYear)),
 			BitRate:      uint32(item.Send(itLibraryOnce.selBitrate)) * 1000,
-			SizeBytes:    uint64(fi.Size()),
-			FilePath:     filePath,
-			Extension:    ext,
+			Kind:         kind,
 		}
-		out.Tracks = append(out.Tracks, tr)
-		trackByID[id] = struct{}{}
+
+		locURL := item.Send(itLibraryOnce.selLocation)
+		if locURL != 0 {
+			filePath := goStringFromNS(locURL.Send(itLibraryOnce.selPath))
+			if filePath != "" {
+				if ext, ok := isUnencryptedLocalAudio(kind, filePath, false, false); ok {
+					if fi, err := os.Stat(filePath); err == nil && fi.Mode().IsRegular() {
+						tr.SizeBytes = uint64(fi.Size())
+						tr.FilePath = filePath
+						tr.Extension = ext
+						out.Tracks = append(out.Tracks, tr)
+						trackByID[id] = struct{}{}
+						continue
+					}
+				}
+			}
+		}
+
+		// Keep non-DRM cloud-only tracks separately so playlists (including
+		// Smart Playlists) retain their full membership when an Apple account
+		// is signed in, without exposing unplayable items when signed out.
+		lowerKind := strings.ToLower(kind)
+		if !strings.Contains(lowerKind, "protected") && !strings.Contains(lowerKind, "apple music") && !strings.Contains(lowerKind, "video") {
+			out.CloudItems = append(out.CloudItems, tr)
+			cloudByID[id] = struct{}{}
+		}
 	}
 
 	if playlists := libObj.Send(itLibraryOnce.selAllPlaylists); playlists != 0 {
@@ -241,7 +250,19 @@ func loadMacOSITLibrary() (*LocalLibrary, bool) {
 			if pl == 0 {
 				continue
 			}
-			if byte(pl.Send(itLibraryOnce.selIsMaster)) != 0 || int(pl.Send(itLibraryOnce.selDistinguishedKind)) != 0 {
+			if byte(pl.Send(itLibraryOnce.selIsMaster)) != 0 {
+				continue
+			}
+			// ITLibPlaylistKindFolder == 3
+			if int(pl.Send(itLibraryOnce.selKind)) == 3 {
+				continue
+			}
+			if byte(pl.Send(itLibraryOnce.selIsVisible)) == 0 {
+				continue
+			}
+			distinguished := int(pl.Send(itLibraryOnce.selDistinguishedKind))
+			// Keep user/smart playlists (0), Purchases (16), and Favourite Songs (52).
+			if distinguished != 0 && distinguished != 16 && distinguished != 52 {
 				continue
 			}
 			plName := strings.TrimSpace(goStringFromNS(pl.Send(itLibraryOnce.selName)))
@@ -267,13 +288,16 @@ func loadMacOSITLibrary() (*LocalLibrary, bool) {
 				tid := goStringFromNS(t.Send(itLibraryOnce.selPersistentID).Send(itLibraryOnce.selStringValue))
 				if _, ok := trackByID[tid]; ok {
 					ids = append(ids, tid)
+				} else if _, ok := cloudByID[tid]; ok {
+					ids = append(ids, tid)
 				}
 			}
 			if len(ids) > 0 {
 				out.Playlists = append(out.Playlists, LocalPlaylist{
-					ID:       plID,
-					Name:     plName,
-					TrackIDs: ids,
+					ID:                plID,
+					Name:              plName,
+					TrackIDs:          ids,
+					DistinguishedKind: distinguished,
 				})
 			}
 		}

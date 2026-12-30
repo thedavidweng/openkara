@@ -542,3 +542,102 @@ func TestNativeCloudTracksWorkWithoutAppleMusicSubscription(t *testing.T) {
 		t.Fatalf("expected Refresh to force reload, provider calls = %d", calls)
 	}
 }
+
+func TestCloudPlaylistsAndHybridLocalSmartPlaylistResolution(t *testing.T) {
+	cfg, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	enabled := true
+	_ = cfg.Update(func(c *config.AppConfig) { c.ITunesSourceEnabled = &enabled })
+
+	src := New(Options{
+		Config:      cfg,
+		Credentials: credentials.NewMemoryStore(),
+		CloudTracksProvider: func(context.Context, bool) ([]NativeCloudTrack, error) {
+			return []NativeCloudTrack{
+				{AccountID: "acc-1", AccountName: "demo@example.com", CloudID: 101, Title: "Uploaded Cut", Artist: "Indie", MatchStatus: 3},
+				{AccountID: "acc-1", AccountName: "demo@example.com", CloudID: 102, Title: "Matched Hit", Artist: "Band", Album: "Album A", MatchStatus: 2},
+			}, nil
+		},
+		CloudPlaylistsProvider: func(context.Context, bool) ([]NativeCloudPlaylist, error) {
+			return []NativeCloudPlaylist{
+				{AccountID: "acc-1", ContainerID: 2, Name: "Favourite Songs", SpecialKind: 52},
+				{AccountID: "acc-1", ContainerID: 10, Name: "Karaoke"},
+				{AccountID: "acc-1", ContainerID: 11, Name: "Empty Folder"},
+			}, nil
+		},
+		CloudPlaylistTracksProvider: func(_ context.Context, _ string, containerID uint32) ([]uint32, error) {
+			switch containerID {
+			case 2:
+				return []uint32{102}, nil
+			case 10:
+				return []uint32{101, 102}, nil
+			default:
+				return nil, nil
+			}
+		},
+	})
+	src.mu.Lock()
+	src.local = &LocalLibrary{
+		CloudItems: []LocalTrack{{ID: "cloud-ref-1", Title: "Matched Hit", Artist: "Band", Album: "Album A"}},
+		Playlists: []LocalPlaylist{
+			{ID: "smart-1", Name: "Instrumental", TrackIDs: []string{"cloud-ref-1"}},
+			{ID: "dup-karaoke", Name: "Karaoke", TrackIDs: []string{"cloud-ref-1"}},
+		},
+	}
+	src.localCloudIndex = map[string]LocalTrack{"cloud-ref-1": src.local.CloudItems[0]}
+	src.localLoaded = time.Now()
+	src.mu.Unlock()
+
+	var pls struct {
+		Items []struct {
+			ID         string `json:"id"`
+			Name       string `json:"name"`
+			TrackCount int    `json:"track_count"`
+			Artwork    *struct {
+				URL string `json:"url"`
+			} `json:"artwork"`
+		} `json:"items"`
+	}
+	if err := src.Call(context.Background(), "playlists", map[string]any{}, &pls); err != nil {
+		t.Fatal(err)
+	}
+	gotNames := map[string]int{}
+	for _, p := range pls.Items {
+		gotNames[p.Name] = p.TrackCount
+	}
+	if gotNames["iCloud Music Library"] != 2 || gotNames["Favourite Songs"] != 1 || gotNames["Karaoke"] != 2 || gotNames["Instrumental"] != 1 {
+		t.Fatalf("unexpected merged playlists: %+v", pls.Items)
+	}
+	if _, hasEmpty := gotNames["Empty Folder"]; hasEmpty {
+		t.Fatalf("empty folder playlist should be filtered out: %+v", pls.Items)
+	}
+	if pls.Items[0].Artwork == nil || !strings.Contains(pls.Items[0].Artwork.URL, "102") {
+		t.Fatalf("expected Matched track 102 artwork on iCloud Music Library, got %+v", pls.Items[0].Artwork)
+	}
+
+	var smartTracks struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+	}
+	if err := src.Call(context.Background(), "playlist.tracks", map[string]any{"playlist_id": "local:pl:smart-1"}, &smartTracks); err != nil {
+		t.Fatal(err)
+	}
+	if len(smartTracks.Items) != 1 || smartTracks.Items[0].ID != "daap:acc-1:102" {
+		t.Fatalf("unexpected smart playlist resolved tracks: %+v", smartTracks.Items)
+	}
+
+	var daapTracks struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+	}
+	if err := src.Call(context.Background(), "playlist.tracks", map[string]any{"playlist_id": "daap:pl:acc-1:10"}, &daapTracks); err != nil {
+		t.Fatal(err)
+	}
+	if len(daapTracks.Items) != 2 {
+		t.Fatalf("unexpected daap playlist tracks: %+v", daapTracks.Items)
+	}
+}

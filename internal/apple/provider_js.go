@@ -44,6 +44,12 @@ func (p *Provider) MediaUserToken(context.Context, string) (MediaToken, error) {
 func (p *Provider) CloudLibraryTracks(context.Context, string, bool) ([]CloudTrack, error) {
 	return nil, ErrUnsupported
 }
+func (p *Provider) CloudLibraryPlaylists(context.Context, string, bool) ([]CloudPlaylist, error) {
+	return nil, ErrUnsupported
+}
+func (p *Provider) CloudPlaylistTrackIDs(context.Context, string, uint32) ([]uint32, error) {
+	return nil, ErrUnsupported
+}
 func (p *Provider) OpenCloudTrack(context.Context, string, uint32, string) (nativemedia.Object, error) {
 	return nil, ErrUnsupported
 }
