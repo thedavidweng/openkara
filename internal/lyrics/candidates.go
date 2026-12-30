@@ -131,12 +131,22 @@ func (s *Service) UseSource(ctx context.Context, songID string, source model.Lyr
 	if err != nil {
 		return model.LyricsDocument{}, err
 	}
-	at := slices.IndexFunc(stored, func(c cache.LyricsCandidate) bool {
-		if source != "" {
-			return c.Source == dbSource(source)
-		}
-		return !isManualSource(ipcSource(c.Source))
-	})
+	matches := func(c cache.LyricsCandidate) bool { return c.Source == dbSource(source) }
+	if source == "" {
+		matches = func(c cache.LyricsCandidate) bool { return !isManualSource(ipcSource(c.Source)) }
+	}
+	at := -1
+	if source == "" {
+		// Lyrics from a source that is off now are the last resort.
+		order := s.sourceOrder()
+		at = slices.IndexFunc(stored, func(c cache.LyricsCandidate) bool {
+			id := SourceID(ipcSource(c.Source))
+			return matches(c) && (id == "" || slices.Contains(order, id))
+		})
+	}
+	if at < 0 {
+		at = slices.IndexFunc(stored, matches)
+	}
 	if at < 0 {
 		return model.LyricsDocument{}, errors.New("no lyrics from this source: " + strings.TrimSpace(string(source)))
 	}

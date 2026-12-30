@@ -294,6 +294,26 @@ func TestManualLyricsStayAvailableAfterSwitch(t *testing.T) {
 	}
 }
 
+func TestAutomaticLeavesTheLyricsOfASourceTurnedOff(t *testing.T) {
+	ctx := context.Background()
+	f := newFakeSources(t)
+	f.lrclib, f.lrcapi = map[string]string{"syncedLyrics": "[00:01.00]lrclib"}, "[00:01.00]lrcapi"
+	service := f.service(t, "")
+	if _, err := service.RefreshSourceOptions(ctx, "song"); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		enabled []string
+		want    model.LyricsSource
+	}{{DefaultSourceOrder, model.LyricsSourceLRCLib}, {[]string{SourceLrcAPI}, model.LyricsSourceLRCAPI}, {nil, model.LyricsSourceLRCAPI}} {
+		f.set(func() { f.enabled = step.enabled })
+		doc, err := service.UseSource(ctx, "song", "")
+		if err != nil || doc.Source == nil || *doc.Source != step.want {
+			t.Fatalf("enabled %v: source = %v err=%v, want %s", step.enabled, doc.Source, err, step.want)
+		}
+	}
+}
+
 func TestFailedUpgradeIsNotRepeatedAtEveryPlayback(t *testing.T) {
 	f := newFakeSources(t)
 	f.lrclibDown, f.lrcapi = true, "[00:01.00]line"
