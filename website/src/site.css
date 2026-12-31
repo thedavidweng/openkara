@@ -299,18 +299,57 @@ main:focus {
   text-decoration: none;
 }
 
-:is(.nav-links, .faq nav, .site-footer nav) a:is(:hover, [aria-current]) {
+:is(.nav-links, .faq nav, .site-footer nav) a:is(:hover, [aria-current]),
+.nav-menu a:not(.button):is(:hover, [aria-current]) {
   color: var(--text);
+}
+
+.nav-menu-toggle,
+.nav-menu {
+  display: none;
 }
 
 @media (max-width: 640px) {
   .site-nav {
     min-height: 56px;
+    flex-wrap: wrap;
+    padding-block: 6px;
     padding-right: 8px;
   }
 
-  .site-nav :is(.nav-links, .button) {
+  .site-nav > .nav-links,
+  .nav-actions > .button {
     display: none;
+  }
+
+  .nav-menu-toggle {
+    display: inline-flex;
+  }
+
+  .nav-menu:not([hidden]) {
+    flex: 0 0 calc(100% + var(--gutter) + 8px);
+    margin: 6px -8px 0 calc(-1 * var(--gutter));
+    padding: 8px var(--gutter) 10px;
+    border-top: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 15px;
+  }
+
+  .nav-menu a:not(.button) {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    color: var(--muted);
+    text-decoration: none;
+  }
+
+  .nav-menu .nav-menu-download {
+    min-height: 44px;
+    width: 100%;
+    margin-top: 8px;
+    font-size: 15px;
   }
 }
 
