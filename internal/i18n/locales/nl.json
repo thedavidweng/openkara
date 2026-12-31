@@ -1259,7 +1259,7 @@
       "statusDownloading": "Downloaden {{percent}}%",
       "statusDownloadingUnknown": "Downloaden…",
       "statusCancelled": "Geannuleerd",
-      "importSelected": "{{selected}} geselecteerde importeren",
+      "importSelected": "{{selected}} geselecteerd",
       "selectAll": "Alle nummers selecteren",
       "selectRow": "{{title}} selecteren",
       "cancelImport": "Annuleren",

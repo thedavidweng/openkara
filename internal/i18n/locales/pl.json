@@ -1269,7 +1269,7 @@
       "statusDownloading": "Pobieranie {{percent}}%",
       "statusDownloadingUnknown": "Pobieranie…",
       "statusCancelled": "Anulowano",
-      "importSelected": "Importuj zaznaczone ({{selected}})",
+      "importSelected": "Zaznaczono: {{selected}}",
       "selectAll": "Zaznacz wszystkie utwory",
       "selectRow": "Zaznacz: {{title}}",
       "cancelImport": "Anuluj",

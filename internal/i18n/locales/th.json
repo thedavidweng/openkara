@@ -1254,7 +1254,7 @@
       "statusDownloading": "กำลังดาวน์โหลด {{percent}}%",
       "statusDownloadingUnknown": "กำลังดาวน์โหลด…",
       "statusCancelled": "ยกเลิกแล้ว",
-      "importSelected": "นำเข้าที่เลือก {{selected}} เพลง",
+      "importSelected": "เลือกแล้ว {{selected}} เพลง",
       "selectAll": "เลือกเพลงทั้งหมด",
       "selectRow": "เลือก {{title}}",
       "cancelImport": "ยกเลิก",

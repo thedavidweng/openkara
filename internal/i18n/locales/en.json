@@ -98,7 +98,7 @@
       "statusDownloading": "Downloading {{percent}}%",
       "statusDownloadingUnknown": "Downloading…",
       "statusCancelled": "Cancelled",
-      "importSelected": "Import {{selected}} selected",
+      "importSelected": "{{selected}} selected",
       "selectAll": "Select all tracks",
       "selectRow": "Select {{title}}",
       "cancelImport": "Cancel",

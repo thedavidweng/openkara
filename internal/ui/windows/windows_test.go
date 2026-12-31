@@ -464,13 +464,13 @@ func TestStreamingBrowserTabsTracksAndSelection(t *testing.T) {
 	settle()
 	wantTexts(t, tester, "Import playlist", "Song One", "Artist One")
 	click(t, tester, "Song One")
-	wantTexts(t, tester, "Import 1 selected")
+	wantTexts(t, tester, "1 selected")
 	click(t, tester, "Back")
 	wantTexts(t, tester, "Karaoke Mix", "Liked songs")
 	click(t, tester, "Liked songs")
 	settle()
 	wantTexts(t, tester, "Song One")
-	if tester.HasText("Import 1 selected") {
+	if tester.HasText("1 selected") {
 		t.Fatal("selection survived leaving the page")
 	}
 	if got := tester.Untracked(); len(got) != 0 {

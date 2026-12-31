@@ -1259,7 +1259,7 @@
       "statusDownloading": "İndiriliyor %{{percent}}",
       "statusDownloadingUnknown": "İndiriliyor…",
       "statusCancelled": "İptal edildi",
-      "importSelected": "Seçilen {{selected}} şarkıyı içe aktar",
+      "importSelected": "{{selected}} şarkı seçildi",
       "selectAll": "Tüm parçaları seç",
       "selectRow": "{{title}} seç",
       "cancelImport": "İptal",

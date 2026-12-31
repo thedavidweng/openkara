@@ -1301,7 +1301,7 @@
       "statusDownloading": "正在下载 {{percent}}%",
       "statusDownloadingUnknown": "正在下载…",
       "statusCancelled": "已取消",
-      "importSelected": "导入已选 {{selected}} 首",
+      "importSelected": "已选 {{selected}} 首",
       "selectAll": "全选歌曲",
       "selectRow": "选择 {{title}}",
       "cancelImport": "取消",

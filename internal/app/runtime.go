@@ -244,13 +244,18 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 				}
 			}
 			perAccount := make([][]itunes.NativeCloudTrack, len(ordered))
+			errs := make([]error, len(ordered))
 			var wg sync.WaitGroup
 			for i, a := range ordered {
 				wg.Add(1)
 				go func(pos int, acc apple.Account) {
 					defer wg.Done()
 					tracks, err := appleProvider.CloudLibraryTracks(ctx, acc.ID, forceRefresh)
-					if err != nil || len(tracks) == 0 {
+					if err != nil {
+						errs[pos] = err
+						return
+					}
+					if len(tracks) == 0 {
 						return
 					}
 					batch := make([]itunes.NativeCloudTrack, 0, len(tracks))
@@ -281,6 +286,11 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 			for _, batch := range perAccount {
 				combined = append(combined, batch...)
 			}
+			if len(combined) == 0 {
+				if err := errors.Join(errs...); err != nil {
+					return nil, err
+				}
+			}
 			return combined, nil
 		}
 		itunesCloudPlaylistsProvider = func(ctx context.Context, forceRefresh bool) ([]itunes.NativeCloudPlaylist, error) {
@@ -300,13 +310,18 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 				}
 			}
 			perAccount := make([][]itunes.NativeCloudPlaylist, len(ordered))
+			errs := make([]error, len(ordered))
 			var wg sync.WaitGroup
 			for i, a := range ordered {
 				wg.Add(1)
 				go func(pos int, acc apple.Account) {
 					defer wg.Done()
 					pls, err := appleProvider.CloudLibraryPlaylists(ctx, acc.ID, forceRefresh)
-					if err != nil || len(pls) == 0 {
+					if err != nil {
+						errs[pos] = err
+						return
+					}
+					if len(pls) == 0 {
 						return
 					}
 					batch := make([]itunes.NativeCloudPlaylist, 0, len(pls))
@@ -328,6 +343,11 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 			var combined []itunes.NativeCloudPlaylist
 			for _, batch := range perAccount {
 				combined = append(combined, batch...)
+			}
+			if len(combined) == 0 {
+				if err := errors.Join(errs...); err != nil {
+					return nil, err
+				}
 			}
 			return combined, nil
 		}

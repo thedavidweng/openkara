@@ -780,14 +780,17 @@ func (p *Provider) CloudPlaylistTrackIDs(ctx context.Context, accountID string, 
 	if containerID == 0 {
 		return nil, nil
 	}
-	entry := p.ensureCloudCacheLoaded(accountID)
-	if entry.plTrackIDs != nil {
+	p.ensureCloudCacheLoaded(accountID)
+	p.mu.Lock()
+	if entry, ok := p.cloudCache[accountID]; ok && entry.plTrackIDs != nil {
 		if ids, found := entry.plTrackIDs[containerID]; found {
 			out := make([]uint32, len(ids))
 			copy(out, ids)
+			p.mu.Unlock()
 			return out, nil
 		}
 	}
+	p.mu.Unlock()
 
 	key := fmt.Sprintf("plitems:%s:%d", accountID, containerID)
 	val, err := p.singleflight(key, func() (any, error) {

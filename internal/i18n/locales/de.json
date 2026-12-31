@@ -1259,7 +1259,7 @@
       "statusDownloading": "Wird heruntergeladen {{percent}} %",
       "statusDownloadingUnknown": "Wird heruntergeladen…",
       "statusCancelled": "Abgebrochen",
-      "importSelected": "{{selected}} ausgewählte importieren",
+      "importSelected": "{{selected}} ausgewählt",
       "selectAll": "Alle Titel auswählen",
       "selectRow": "{{title}} auswählen",
       "cancelImport": "Abbrechen",

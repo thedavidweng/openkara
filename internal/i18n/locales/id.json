@@ -1254,7 +1254,7 @@
       "statusDownloading": "Mengunduh {{percent}}%",
       "statusDownloadingUnknown": "Mengunduh…",
       "statusCancelled": "Dibatalkan",
-      "importSelected": "Impor {{selected}} terpilih",
+      "importSelected": "{{selected}} terpilih",
       "selectAll": "Pilih semua lagu",
       "selectRow": "Pilih {{title}}",
       "cancelImport": "Batal",

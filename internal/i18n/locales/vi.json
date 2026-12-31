@@ -1254,7 +1254,7 @@
       "statusDownloading": "Đang tải {{percent}}%",
       "statusDownloadingUnknown": "Đang tải…",
       "statusCancelled": "Đã hủy",
-      "importSelected": "Nhập {{selected}} bài đã chọn",
+      "importSelected": "Đã chọn {{selected}} bài",
       "selectAll": "Chọn tất cả bài hát",
       "selectRow": "Chọn {{title}}",
       "cancelImport": "Hủy",
