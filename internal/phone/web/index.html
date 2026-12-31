@@ -20,7 +20,7 @@
       <button data-tab="mic" class="mic-only" type="button" data-i18n="phone.tab.mic">Mic</button>
     </nav>
 
-    <div id="banner" role="alert" class="banner" hidden></div>
+    <div id="banner" class="banner" hidden></div>
 
     <main>
       <section id="panel-now" class="panel" aria-labelledby="panel-now-heading">
@@ -144,7 +144,7 @@
         <span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span>
         <input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="4" spellcheck="false" aria-required="true" aria-invalid="false">
       </div>
-      <p id="connect-error" class="connect-message error" role="alert" hidden><i data-icon="alert"></i><span></span></p>
+      <p id="connect-error" class="connect-message error" hidden><i data-icon="alert" aria-hidden="true"></i><span></span></p>
       <p id="connect-status" class="connect-message" role="status"></p>
       <button id="connect-submit" class="pill primary wide" type="submit" data-i18n="phone.connect.submit">Connect</button>
     </form>

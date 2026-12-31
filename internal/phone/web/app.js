@@ -162,12 +162,19 @@
   function showBanner(message, transient = false) {
     clearTimeout(bannerTimer);
     if (!message) {
+      els.banner.textContent = "";
       els.banner.hidden = true;
       return;
     }
     els.banner.textContent = message;
     els.banner.hidden = false;
-    if (transient) bannerTimer = setTimeout(() => { els.banner.hidden = true; }, 5000);
+    announceStatus(message, { priority: "assertive" });
+    if (transient) {
+      bannerTimer = setTimeout(() => {
+        els.banner.textContent = "";
+        els.banner.hidden = true;
+      }, 5000);
+    }
   }
 
   function showToast(message) {
@@ -445,8 +452,12 @@
     els.connectError.querySelector("span").textContent = message;
     els.connectError.hidden = !message;
     els.code.setAttribute("aria-invalid", message ? "true" : "false");
-    if (message) els.code.setAttribute("aria-describedby", "connect-error");
-    else els.code.removeAttribute("aria-describedby");
+    if (message) {
+      els.code.setAttribute("aria-describedby", "connect-error");
+      announceStatus(message, { priority: "assertive" });
+    } else {
+      els.code.removeAttribute("aria-describedby");
+    }
   }
 
   function codeFailed(message, { clear = true } = {}) {
