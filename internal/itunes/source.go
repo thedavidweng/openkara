@@ -18,6 +18,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/time/rate"
+
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/credentials"
 	"github.com/thedavidweng/openkara/internal/model"
@@ -26,13 +28,14 @@ import (
 )
 
 const (
-	SourceID          = "itunes"
-	BackendName       = "itunes"
-	credentialService = "openkara-itunes"
-	credentialAccount = "default"
-	localCacheTTL     = 5 * time.Minute
-	daapCacheTTL      = 5 * time.Minute
-	pageLimit         = 100
+	SourceID                = "itunes"
+	BackendName             = "itunes"
+	credentialService       = "openkara-itunes"
+	credentialAccount       = "default"
+	localCacheTTL           = 5 * time.Minute
+	daapCacheTTL            = 5 * time.Minute
+	pageLimit               = 100
+	defaultSearchMinSpacing = 3 * time.Second
 )
 
 type NativeToken struct {
@@ -86,6 +89,7 @@ type Options struct {
 	AMPBaseURL                  string
 	PlaybackURL                 string
 	SearchBaseURL               string
+	SearchLimiter               *rate.Limiter
 	TokenProvider               func(ctx context.Context) (*NativeToken, error)
 	CloudTracksProvider         func(ctx context.Context, forceRefresh bool) ([]NativeCloudTrack, error)
 	CloudPlaylistsProvider      func(ctx context.Context, forceRefresh bool) ([]NativeCloudPlaylist, error)
@@ -106,6 +110,7 @@ type Source struct {
 	ampBase                     string
 	playbackURL                 string
 	searchBase                  string
+	searchLimiter               *rate.Limiter
 	tokenProvider               func(ctx context.Context) (*NativeToken, error)
 	cloudTracksProvider         func(ctx context.Context, forceRefresh bool) ([]NativeCloudTrack, error)
 	cloudPlaylistsProvider      func(ctx context.Context, forceRefresh bool) ([]NativeCloudPlaylist, error)
@@ -131,6 +136,7 @@ type Source struct {
 	daapPlForceNext     bool
 	refreshGen          uint64
 	flights             map[string]*itunesFlight
+	artworkURLCache     map[string]string
 	artworkMiss         map[string]bool
 	cloud               *cloudSession
 	challenges          map[string]time.Time
@@ -166,6 +172,10 @@ func New(opts Options) *Source {
 	if searchBase == "" {
 		searchBase = defaultSearchBase
 	}
+	searchLimiter := opts.SearchLimiter
+	if searchLimiter == nil {
+		searchLimiter = rate.NewLimiter(rate.Every(defaultSearchMinSpacing), 1)
+	}
 	enabled := false
 	if opts.Config != nil {
 		c := opts.Config.Config()
@@ -181,6 +191,7 @@ func New(opts Options) *Source {
 		ampBase:                     ampBase,
 		playbackURL:                 playbackURL,
 		searchBase:                  searchBase,
+		searchLimiter:               searchLimiter,
 		tokenProvider:               opts.TokenProvider,
 		cloudTracksProvider:         opts.CloudTracksProvider,
 		cloudPlaylistsProvider:      opts.CloudPlaylistsProvider,
@@ -195,6 +206,7 @@ func New(opts Options) *Source {
 		daapByFullMeta:              map[string]NativeCloudTrack{},
 		daapByTitleArt:              map[string]NativeCloudTrack{},
 		flights:                     map[string]*itunesFlight{},
+		artworkURLCache:             map[string]string{},
 		artworkMiss:                 map[string]bool{},
 		challenges:                  map[string]time.Time{},
 	}
@@ -412,6 +424,7 @@ func (s *Source) Refresh(_ context.Context) error {
 	s.daapPlaylists = nil
 	s.daapTracksForceNext = true
 	s.daapPlForceNext = true
+	s.artworkURLCache = map[string]string{}
 	s.artworkMiss = map[string]bool{}
 	s.mu.Unlock()
 	return nil
@@ -643,7 +656,7 @@ func daapTrackToWire(tr NativeCloudTrack) map[string]any {
 		"artists":     artists,
 		"album":       album,
 		"duration_ms": duration,
-		"artwork":     daapArtworkResource(key),
+		"artwork":     daapTrackArtworkResource(tr),
 		"refusal":     nil,
 		"identities":  identities,
 		"extensions": map[string]any{

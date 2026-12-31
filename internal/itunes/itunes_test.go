@@ -14,13 +14,19 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"golang.org/x/time/rate"
+
+	"github.com/thedavidweng/openkara/internal/catalog"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/credentials"
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/nativemedia"
+	"github.com/thedavidweng/openkara/internal/sourcehost"
 )
 
 func testLibraryXML(audioPath, protectedPath string) string {
@@ -840,5 +846,523 @@ func TestRefreshForcesBothTracksAndPlaylists(t *testing.T) {
 	}
 	if !trackForce || !playlistForce {
 		t.Fatalf("expected Refresh to force both tracks and playlists: trackForce=%v playlistForce=%v", trackForce, playlistForce)
+	}
+}
+
+func TestDAAPAlbumArtworkDeduplicationAndCacheSharing(t *testing.T) {
+	var searchCalls atomic.Int32
+	var firstEntity atomic.Value
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/search":
+			if searchCalls.Add(1) == 1 {
+				firstEntity.Store(r.URL.Query().Get("entity"))
+			}
+			fmt.Fprintf(w, `{"results":[{"collectionName":"Midnight Album","artistName":"Synth Band","artworkUrl100":"%s/art/100x100bb.jpg"}]}`, srv.URL)
+		case "/art/600x600bb.jpg":
+			w.Header().Set("Content-Type", "image/jpeg")
+			_, _ = w.Write([]byte("shared-album-jpeg"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	cfg, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	enabled := true
+	emptyDir := t.TempDir()
+	_ = cfg.Update(func(c *config.AppConfig) {
+		c.ITunesSourceEnabled = &enabled
+		c.ITunesLibraryPath = &emptyDir
+	})
+
+	src := New(Options{
+		Config:        cfg,
+		Credentials:   credentials.NewMemoryStore(),
+		HTTPClient:    srv.Client(),
+		AllowLoopback: true,
+		SearchBaseURL: srv.URL,
+		SearchLimiter: rate.NewLimiter(rate.Inf, 1),
+		CloudTracksProvider: func(context.Context, bool) ([]NativeCloudTrack, error) {
+			return []NativeCloudTrack{
+				{AccountID: "acc-1", CloudID: 1, Title: "Track One", Artist: "Synth Band", Album: "Midnight Album"},
+				{AccountID: "acc-1", CloudID: 2, Title: "Track Two", Artist: "  synth band ", Album: "MIDNIGHT ALBUM"},
+				{AccountID: "acc-1", CloudID: 3, Title: "No Album Single", Artist: "Synth Band", Album: ""},
+				{AccountID: "acc-1", CloudID: 4, Title: "Slash Track", Artist: "AC/DC", Album: "Back / Black"},
+			}, nil
+		},
+	})
+
+	var browse struct {
+		Items []struct {
+			ID      string `json:"id"`
+			Artwork *struct {
+				URL string `json:"url"`
+			} `json:"artwork"`
+		} `json:"items"`
+	}
+	if err := src.Call(context.Background(), "liked_tracks", map[string]any{}, &browse); err != nil {
+		t.Fatal(err)
+	}
+	if len(browse.Items) != 4 {
+		t.Fatalf("expected 4 tracks, got %d", len(browse.Items))
+	}
+	u1 := browse.Items[0].Artwork.URL
+	u2 := browse.Items[1].Artwork.URL
+	u3 := browse.Items[2].Artwork.URL
+	u4 := browse.Items[3].Artwork.URL
+
+	if !strings.HasPrefix(u1, albumArtworkPref) {
+		t.Fatalf("expected album-keyed URL for track 1, got %q", u1)
+	}
+	if u1 != u2 {
+		t.Fatalf("expected tracks on same album to share artwork URL: %q != %q", u1, u2)
+	}
+	if !strings.HasPrefix(u3, daapArtworkPref) {
+		t.Fatalf("expected track-keyed daap URL when album is missing, got %q", u3)
+	}
+	if !strings.HasPrefix(u4, albumArtworkPref) {
+		t.Fatalf("expected album-keyed URL for slash artist/album, got %q", u4)
+	}
+
+	host, err := sourcehost.New(sourcehost.Options{
+		DataRoot:          filepath.Join(t.TempDir(), "host"),
+		Credentials:       credentials.NewMemoryStore(),
+		AllowLoopbackHTTP: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := host.RegisterBuiltin(src); err != nil {
+		t.Fatal(err)
+	}
+	svc, err := catalog.New(catalog.Options{
+		DataRoot:          t.TempDir(),
+		Source:            host,
+		Host:              host,
+		AllowLoopbackHTTP: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	listing, err := svc.Browse(context.Background(), SourceID, nil)
+	if err != nil {
+		t.Fatalf("catalog.Browse: %v", err)
+	}
+	if len(listing.Tracks) < 2 || listing.Tracks[0].CoverURL == nil || listing.Tracks[1].CoverURL == nil {
+		t.Fatalf("expected registered CoverURLs, got %+v", listing.Tracks)
+	}
+	if *listing.Tracks[0].CoverURL != *listing.Tracks[1].CoverURL {
+		t.Fatalf("expected same openkara-artwork:// key for same album: %q != %q", *listing.Tracks[0].CoverURL, *listing.Tracks[1].CoverURL)
+	}
+
+	data1, err := svc.Artwork(context.Background(), *listing.Tracks[0].CoverURL)
+	if err != nil || string(data1) != "shared-album-jpeg" {
+		t.Fatalf("Artwork(track 1) = (%q, %v)", data1, err)
+	}
+	data2, err := svc.Artwork(context.Background(), *listing.Tracks[1].CoverURL)
+	if err != nil || string(data2) != "shared-album-jpeg" {
+		t.Fatalf("Artwork(track 2) = (%q, %v)", data2, err)
+	}
+	if got := searchCalls.Load(); got != 1 {
+		t.Fatalf("expected 1 search lookup for shared album, got %d", got)
+	}
+	if got, _ := firstEntity.Load().(string); got != "album" {
+		t.Fatalf("expected album entity to be queried first, got %q", got)
+	}
+}
+
+func TestLocalArtworkConcurrentSingleflightAndRefresh(t *testing.T) {
+	mediaRoot := t.TempDir()
+	albumDir := filepath.Join(mediaRoot, "Daft Punk", "Discovery")
+	if err := os.MkdirAll(albumDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const trackCount = 8
+	for i := range trackCount {
+		name := fmt.Sprintf("%02d Track %d.m4a", i+1, i+1)
+		if err := os.WriteFile(filepath.Join(albumDir, name), []byte("no-embedded-art"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var searchCalls atomic.Int32
+	searchStarted := make(chan struct{}, 1)
+	releaseSearch := make(chan struct{})
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/search":
+			if searchCalls.Add(1) == 1 {
+				select {
+				case searchStarted <- struct{}{}:
+				default:
+				}
+				<-releaseSearch
+			}
+			fmt.Fprintf(w, `{"results":[{"collectionName":"Discovery","artistName":"Daft Punk","artworkUrl100":"%s/art/100x100bb.jpg"}]}`, srv.URL)
+		case "/art/600x600bb.jpg":
+			w.Header().Set("Content-Type", "image/jpeg")
+			_, _ = w.Write([]byte("discovery-cover"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	cfg, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	enabled := true
+	_ = cfg.Update(func(c *config.AppConfig) {
+		c.ITunesSourceEnabled = &enabled
+		c.ITunesLibraryPath = &mediaRoot
+	})
+
+	src := New(Options{
+		Config:        cfg,
+		Credentials:   credentials.NewMemoryStore(),
+		HTTPClient:    srv.Client(),
+		AllowLoopback: true,
+		SearchBaseURL: srv.URL,
+		SearchLimiter: rate.NewLimiter(rate.Inf, 1),
+	})
+
+	var browse struct {
+		Items []struct {
+			Artwork *struct {
+				URL string `json:"url"`
+			} `json:"artwork"`
+		} `json:"items"`
+	}
+	if err := src.Call(context.Background(), "liked_tracks", map[string]any{}, &browse); err != nil {
+		t.Fatal(err)
+	}
+	if len(browse.Items) != trackCount {
+		t.Fatalf("expected %d local tracks, got %d", trackCount, len(browse.Items))
+	}
+	for _, it := range browse.Items {
+		if it.Artwork == nil || !strings.HasPrefix(it.Artwork.URL, localArtworkPref) {
+			t.Fatalf("expected local track-keyed artwork URL, got %+v", it.Artwork)
+		}
+	}
+
+	var wg sync.WaitGroup
+	errs := make(chan error, trackCount)
+	for _, it := range browse.Items {
+		u := it.Artwork.URL
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			data, _, loadErr := src.LoadArtwork(context.Background(), u)
+			if loadErr != nil {
+				errs <- loadErr
+				return
+			}
+			if string(data) != "discovery-cover" {
+				errs <- fmt.Errorf("unexpected artwork bytes %q", data)
+			}
+		}()
+	}
+
+	select {
+	case <-searchStarted:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for first search request")
+	}
+	// Give sibling goroutines time to join the in-flight singleflight call.
+	time.Sleep(30 * time.Millisecond)
+	close(releaseSearch)
+	wg.Wait()
+	close(errs)
+	for loadErr := range errs {
+		t.Fatalf("concurrent LoadArtwork error: %v", loadErr)
+	}
+	if got := searchCalls.Load(); got != 1 {
+		t.Fatalf("expected concurrent local album lookups to collapse into 1 search call, got %d", got)
+	}
+
+	// Refresh must clear the in-memory album URL cache so a subsequent lookup queries again.
+	if err := src.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := src.LoadArtwork(context.Background(), browse.Items[0].Artwork.URL); err != nil {
+		t.Fatalf("LoadArtwork after Refresh: %v", err)
+	}
+	if got := searchCalls.Load(); got != 2 {
+		t.Fatalf("expected search call after Refresh, got %d", got)
+	}
+}
+
+func TestArtworkTransientErrorsAbortAndRecover(t *testing.T) {
+	for _, status := range []int{http.StatusForbidden, http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+		t.Run(fmt.Sprintf("status_%d", status), func(t *testing.T) {
+			var failMode atomic.Bool
+			failMode.Store(true)
+			var searchCalls atomic.Int32
+
+			var srv *httptest.Server
+			srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/search":
+					searchCalls.Add(1)
+					if failMode.Load() {
+						http.Error(w, "rate limited", status)
+						return
+					}
+					fmt.Fprintf(w, `{"results":[{"collectionName":"范特西","artistName":"周杰倫","artworkUrl100":"%s/art/100x100bb.jpg"}]}`, srv.URL)
+				case "/art/600x600bb.jpg":
+					w.Header().Set("Content-Type", "image/jpeg")
+					_, _ = w.Write([]byte("jay-cover"))
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer srv.Close()
+
+			src := New(Options{
+				Credentials:   credentials.NewMemoryStore(),
+				HTTPClient:    srv.Client(),
+				AllowLoopback: true,
+				SearchBaseURL: srv.URL,
+				SearchLimiter: rate.NewLimiter(rate.Inf, 1),
+			})
+
+			artURL := albumArtworkResource("周杰倫", "范特西")["url"].(string)
+			if _, _, err := src.LoadArtwork(context.Background(), artURL); err == nil {
+				t.Fatalf("expected transient error on HTTP %d", status)
+			}
+			// Han metadata has 3 storefronts (tw, cn, ""); transient error must abort on the very first request.
+			if got := searchCalls.Load(); got != 1 {
+				t.Fatalf("expected transient HTTP %d to abort remaining storefronts after 1 request, got %d", status, got)
+			}
+			src.mu.Lock()
+			missCount := len(src.artworkMiss)
+			src.mu.Unlock()
+			if missCount != 0 {
+				t.Fatalf("transient HTTP %d poisoned artworkMiss (%d entries)", status, missCount)
+			}
+
+			// Recover server to HTTP 200 and verify subsequent call succeeds.
+			failMode.Store(false)
+			data, mime, err := src.LoadArtwork(context.Background(), artURL)
+			if err != nil {
+				t.Fatalf("expected recovery after HTTP %d, got error: %v", status, err)
+			}
+			if string(data) != "jay-cover" || mime != "image/jpeg" {
+				t.Fatalf("unexpected recovered artwork: (%q, %q)", data, mime)
+			}
+		})
+	}
+
+	t.Run("definitive_empty_records_miss", func(t *testing.T) {
+		var searchCalls atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			searchCalls.Add(1)
+			fmt.Fprint(w, `{"results":[]}`)
+		}))
+		defer srv.Close()
+
+		src := New(Options{
+			Credentials:   credentials.NewMemoryStore(),
+			HTTPClient:    srv.Client(),
+			AllowLoopback: true,
+			SearchBaseURL: srv.URL,
+			SearchLimiter: rate.NewLimiter(rate.Inf, 1),
+		})
+		artURL := albumArtworkResource("Unknown Artist", "Missing Album")["url"].(string)
+		if _, _, err := src.LoadArtwork(context.Background(), artURL); err == nil {
+			t.Fatal("expected error for definitive empty search result")
+		}
+		firstCalls := searchCalls.Load()
+		if firstCalls == 0 {
+			t.Fatal("expected search call for uncached album")
+		}
+		if _, _, err := src.LoadArtwork(context.Background(), artURL); err == nil {
+			t.Fatal("expected cached miss error on second call")
+		}
+		if got := searchCalls.Load(); got != firstCalls {
+			t.Fatalf("definitive empty miss was not cached: calls went from %d to %d", firstCalls, got)
+		}
+	})
+}
+
+func TestArtworkSearchRateLimiterPacing(t *testing.T) {
+	defaultSrc := New(Options{Credentials: credentials.NewMemoryStore()})
+	if defaultSrc.searchLimiter == nil {
+		t.Fatal("expected default searchLimiter to be configured")
+	}
+	if got := defaultSrc.searchLimiter.Burst(); got != 1 {
+		t.Fatalf("default searchLimiter burst = %d, want 1 (zero bursts)", got)
+	}
+	maxRate := rate.Every(3 * time.Second)
+	if got := defaultSrc.searchLimiter.Limit(); got > maxRate {
+		t.Fatalf("default searchLimiter rate = %v, want <= %v (~20 req/min)", got, maxRate)
+	}
+
+	const spacing = 25 * time.Millisecond
+	var mu sync.Mutex
+	var timestamps []time.Time
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/search":
+			mu.Lock()
+			timestamps = append(timestamps, time.Now())
+			mu.Unlock()
+			album := r.URL.Query().Get("term")
+			fmt.Fprintf(w, `{"results":[{"collectionName":%q,"artistName":"Artist","artworkUrl100":"%s/art/100x100bb.jpg"}]}`, strings.TrimPrefix(album, "Artist "), srv.URL)
+		case "/art/600x600bb.jpg":
+			_, _ = w.Write([]byte("img"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	src := New(Options{
+		Credentials:   credentials.NewMemoryStore(),
+		HTTPClient:    srv.Client(),
+		AllowLoopback: true,
+		SearchBaseURL: srv.URL,
+		SearchLimiter: rate.NewLimiter(rate.Every(spacing), 1),
+	})
+
+	var wg sync.WaitGroup
+	for i := range 3 {
+		u := albumArtworkResource("Artist", fmt.Sprintf("Album %d", i))["url"].(string)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _, _ = src.LoadArtwork(context.Background(), u)
+		}()
+	}
+	wg.Wait()
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(timestamps) != 3 {
+		t.Fatalf("expected 3 search requests, got %d", len(timestamps))
+	}
+	totalSpan := timestamps[2].Sub(timestamps[0])
+	if totalSpan < spacing {
+		t.Fatalf("expected requests to be paced without bursting: span=%v spacing=%v", totalSpan, spacing)
+	}
+}
+
+func TestArtworkAlbumDeduplicationRequestCount100Tracks(t *testing.T) {
+	const (
+		totalTracks    = 100
+		distinctAlbums = 10
+	)
+	var searchCalls atomic.Int32
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/search":
+			searchCalls.Add(1)
+			term := r.URL.Query().Get("term")
+			parts := strings.SplitN(term, " ", 2)
+			artist, album := parts[0], term
+			if len(parts) == 2 {
+				album = parts[1]
+			}
+			fmt.Fprintf(w, `{"results":[{"collectionName":%q,"artistName":%q,"artworkUrl100":"%s/art/100x100bb.jpg"}]}`, album, artist, srv.URL)
+		case "/art/600x600bb.jpg":
+			w.Header().Set("Content-Type", "image/jpeg")
+			_, _ = w.Write([]byte("album-art-bytes"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	cfg, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	enabled := true
+	emptyDir := t.TempDir()
+	_ = cfg.Update(func(c *config.AppConfig) {
+		c.ITunesSourceEnabled = &enabled
+		c.ITunesLibraryPath = &emptyDir
+	})
+
+	tracks := make([]NativeCloudTrack, totalTracks)
+	for i := range totalTracks {
+		albumIdx := i % distinctAlbums
+		tracks[i] = NativeCloudTrack{
+			AccountID: "acc-1",
+			CloudID:   uint32(1000 + i),
+			Title:     fmt.Sprintf("歌曲 %d", i),
+			Artist:    fmt.Sprintf("歌手%d", albumIdx),
+			Album:     fmt.Sprintf("專輯%d", albumIdx),
+		}
+	}
+
+	src := New(Options{
+		Config:        cfg,
+		Credentials:   credentials.NewMemoryStore(),
+		HTTPClient:    srv.Client(),
+		AllowLoopback: true,
+		SearchBaseURL: srv.URL,
+		SearchLimiter: rate.NewLimiter(rate.Inf, 1),
+		CloudTracksProvider: func(context.Context, bool) ([]NativeCloudTrack, error) {
+			return tracks, nil
+		},
+	})
+
+	host, err := sourcehost.New(sourcehost.Options{
+		DataRoot:          filepath.Join(t.TempDir(), "host"),
+		Credentials:       credentials.NewMemoryStore(),
+		AllowLoopbackHTTP: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := host.RegisterBuiltin(src); err != nil {
+		t.Fatal(err)
+	}
+	svc, err := catalog.New(catalog.Options{
+		DataRoot:          t.TempDir(),
+		Source:            host,
+		Host:              host,
+		AllowLoopbackHTTP: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	listing, err := svc.Browse(context.Background(), SourceID, nil)
+	if err != nil {
+		t.Fatalf("Browse: %v", err)
+	}
+	if len(listing.Tracks) != totalTracks {
+		t.Fatalf("expected %d tracks, got %d", totalTracks, len(listing.Tracks))
+	}
+
+	uniqueKeys := map[string]struct{}{}
+	for _, tr := range listing.Tracks {
+		if tr.CoverURL == nil {
+			t.Fatalf("missing CoverURL for track %s", tr.RemoteTrackID)
+		}
+		uniqueKeys[*tr.CoverURL] = struct{}{}
+		data, err := svc.Artwork(context.Background(), *tr.CoverURL)
+		if err != nil || string(data) != "album-art-bytes" {
+			t.Fatalf("Artwork(%s) = (%q, %v)", tr.RemoteTrackID, data, err)
+		}
+	}
+
+	if len(uniqueKeys) != distinctAlbums {
+		t.Fatalf("expected %d unique openkara-artwork:// keys for %d tracks across %d albums, got %d", distinctAlbums, totalTracks, distinctAlbums, len(uniqueKeys))
+	}
+	if got := int(searchCalls.Load()); got != distinctAlbums {
+		t.Fatalf("expected %d search requests (baseline per-track would be >= %d), got %d", distinctAlbums, totalTracks, got)
 	}
 }
