@@ -377,7 +377,7 @@ func TestObservePlaybackDoesNotWaitForOfflineIO(t *testing.T) {
 	receive(t, idle)
 	_ = seedSvc.Close()
 
-	// Now start a fresh service whose keychain, writes and reads block until release.
+	// Now start a fresh service whose keychain writes, file writes and file reads block until release.
 	release := make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(release) })
 	keychainInFlight := make(chan struct{}, 4)
