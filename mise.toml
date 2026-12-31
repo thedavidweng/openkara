@@ -7,9 +7,11 @@ go = "1.27"
 [hooks]
 postinstall = "hk install --mise"
 
+[tasks.conventions]
+run = '''[ "$(wc -c < AGENTS.md)" -le 1400 ] || { echo "AGENTS.md exceeds 1400 bytes: move or trim content, do not raise the limit"; exit 1; }'''
+
 [tasks.check]
 run = """
-[ "$(wc -c < AGENTS.md)" -le 1400 ] || { echo "AGENTS.md exceeds 1400 bytes: move or trim content, do not raise the limit"; exit 1; }
 files=$(gofmt -l .)
 if [ -n "$files" ]; then
   echo "$files"
@@ -22,4 +24,4 @@ go vet ./...
 run = ["node --test scripts/cla-workflow-contract.test.mjs", "go test -race ./..."]
 
 [tasks.gate]
-run = ["mise run check", "mise run test"]
+run = ["mise run conventions", "mise run check", "mise run test"]

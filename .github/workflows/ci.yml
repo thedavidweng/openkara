@@ -34,7 +34,7 @@ jobs:
       - id: changes
         uses: thedavidweng/.github/changes@205dc855d06e1dde491eb50989986c2417e95ca9 # v1.3.0
         with:
-          full-paths: '(^|/)go\.(mod|sum)$|_(windows|darwin|unix)(_test)?\.go$|\.(m|mm|swift|c|h)$|^(native|packaging|build|resources)/|^(mise\.toml|mygo\.config\.ts)$'
+          full-paths: '(^|/)go\.(mod|sum)$|_(windows|darwin|unix)(_[a-z0-9]+)?(_test)?\.go$|\.(m|mm|swift|c|h)$|^(native|packaging|build|resources)/|^(mise\.toml|mygo\.config\.ts)$'
           code-paths: '^\.github/workflows/cla\.yml$'
 
   macos-gate:
