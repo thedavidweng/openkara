@@ -10,7 +10,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -336,39 +335,17 @@ func TestPlaysOfDownloadedSongsReachTheService(t *testing.T) {
 	}
 }
 
-type slowCredentialsStore struct {
-	inner credentials.Store
-	delay time.Duration
+type blockedCredentialsStore struct {
+	credentials.Store
 	onSet func()
-	onGet func()
-	onDel func()
 }
 
-func (s *slowCredentialsStore) Get(service, account string) (string, error) {
-	if s.onGet != nil {
-		s.onGet()
-	}
-	time.Sleep(s.delay)
-	return s.inner.Get(service, account)
+func (s *blockedCredentialsStore) Set(service, account, secret string) error {
+	s.onSet()
+	return s.Store.Set(service, account, secret)
 }
 
-func (s *slowCredentialsStore) Set(service, account, secret string) error {
-	if s.onSet != nil {
-		s.onSet()
-	}
-	time.Sleep(s.delay)
-	return s.inner.Set(service, account, secret)
-}
-
-func (s *slowCredentialsStore) Delete(service, account string) error {
-	if s.onDel != nil {
-		s.onDel()
-	}
-	time.Sleep(s.delay)
-	return s.inner.Delete(service, account)
-}
-
-func TestObservePlaybackStaysFastDuringOfflineIO(t *testing.T) {
+func TestObservePlaybackDoesNotWaitForOfflineIO(t *testing.T) {
 	payload := bytes.Repeat([]byte("A"), 4<<20) // 4 MiB to exercise real AES-GCM sealing/opening
 	media := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write(payload)
@@ -400,23 +377,26 @@ func TestObservePlaybackStaysFastDuringOfflineIO(t *testing.T) {
 	receive(t, idle)
 	_ = seedSvc.Close()
 
-	// Now start a fresh service with slow keychain, slow writes, and slow reads.
+	// Now start a fresh service whose keychain, writes and reads block until release.
+	release := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
 	keychainInFlight := make(chan struct{}, 4)
-	slowCreds := &slowCredentialsStore{
-		inner: baseSecrets,
-		delay: 60 * time.Millisecond,
+	blockedCreds := &blockedCredentialsStore{
+		Store: baseSecrets,
 		onSet: func() {
 			select {
 			case keychainInFlight <- struct{}{}:
 			default:
 			}
+			<-release
 		},
 	}
-	service, err := New(Options{DataRoot: root, Source: src, Credentials: slowCreds, AllowLoopbackHTTP: true})
+	service, err := New(Options{DataRoot: root, Source: src, Credentials: blockedCreds, AllowLoopbackHTTP: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer service.Close()
+	defer unblock()
 
 	idle2 := make(chan model.OfflineStatus, 32)
 	idleOther := make(chan model.OfflineStatus, 32)
@@ -458,7 +438,7 @@ func TestObservePlaybackStaysFastDuringOfflineIO(t *testing.T) {
 			case writeInFlight <- struct{}{}:
 			default:
 			}
-			time.Sleep(60 * time.Millisecond)
+			<-release
 		}
 		return config.WriteFileAtomically(path, contents)
 	}
@@ -468,13 +448,13 @@ func TestObservePlaybackStaysFastDuringOfflineIO(t *testing.T) {
 			case readInFlight <- struct{}{}:
 			default:
 			}
-			time.Sleep(60 * time.Millisecond)
+			<-release
 		}
 		return os.ReadFile(path)
 	}
 
-	// Start concurrent slow fetchOffline write on "songs", slow keychain Set on "other",
-	// and slow offlineMedia read on "songs".
+	// Start concurrent blocked fetchOffline write on "songs", blocked keychain Set on "other",
+	// and blocked offlineMedia read on "songs".
 	if left, err := service.DownloadOffline("songs", []string{"2"}); err != nil || left != 0 {
 		t.Fatalf("download songs/2: %d %v", left, err)
 	}
@@ -490,30 +470,26 @@ func TestObservePlaybackStaysFastDuringOfflineIO(t *testing.T) {
 		}
 	}()
 
-	// Wait until all three slow I/O paths are actively executing.
+	// Wait until all three blocked I/O paths are actively executing.
 	receive(t, writeInFlight)
 	receive(t, readInFlight)
 	receive(t, keychainInFlight)
 
 	// Run ObservePlayback ticks (including crossing ReportAfterMS=3000ms to trigger
-	// async play persistence) while all slow I/O is in flight.
+	// async play persistence) while all I/O is in flight.
 	songID := model.StreamingQueueID("songs", "1")
-	const samples = 60
-	durations := make([]time.Duration, 0, samples)
-	for i := range samples {
-		ev := model.PlaybackPositionEvent{
-			MS:       uint64(i * 100),
-			Snapshot: model.PlaybackSnapshot{SongID: &songID},
+	returned := make(chan struct{}, 1)
+	go func() {
+		for i := range 60 {
+			service.ObservePlayback(model.PlaybackPositionEvent{
+				MS:       uint64(i * 100),
+				Snapshot: model.PlaybackSnapshot{SongID: &songID},
+			})
 		}
-		start := time.Now()
-		service.ObservePlayback(ev)
-		durations = append(durations, time.Since(start))
-	}
-	slices.Sort(durations)
-	p99 := durations[(len(durations)*99)/100]
-	if p99 >= time.Millisecond {
-		t.Fatalf("ObservePlayback p99 latency = %v, want < 1ms (max=%v)", p99, durations[len(durations)-1])
-	}
+		returned <- struct{}{}
+	}()
+	receive(t, returned)
+	unblock()
 
 	wg.Wait()
 	receive(t, idle2)
