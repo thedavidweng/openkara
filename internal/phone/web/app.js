@@ -92,6 +92,7 @@
   let activeLyric = -2;
   let lyricsSong = null;
   let followTimer = 0;
+  let lyricKeyboardFocus = false;
   let fillFrame = 0;
   let bannerTimer = 0;
   let toastTimer = 0;
@@ -896,7 +897,7 @@
   }
 
   function centerActive(behavior) {
-    if (!followTimer) centerRow(els.lyricsList.querySelector(".lyric-line.active"), behavior);
+    if (!followTimer && !lyricKeyboardFocus) centerRow(els.lyricsList.querySelector(".lyric-line.active"), behavior);
   }
 
   // Called for the user's own scrolling only: scroll events would also report
@@ -1967,7 +1968,16 @@
     els.focusExit.addEventListener("click", exitFocus);
     const wakeFocus = () => { if (focusActive) wakeFocusChrome(); };
     document.addEventListener("pointerdown", wakeFocus);
-    document.addEventListener("focusin", wakeFocus);
+    document.addEventListener("focusin", (event) => {
+      wakeFocus();
+      lyricKeyboardFocus = Boolean(event.target?.closest?.("button.lyric-line"));
+    });
+    document.addEventListener("focusout", (event) => {
+      if (!event.target?.closest?.("button.lyric-line")) return;
+      const next = event.relatedTarget;
+      if (next?.closest?.("button.lyric-line")) return;
+      lyricKeyboardFocus = false;
+    });
     document.addEventListener("fullscreenchange", () => { if (focusActive && !document.fullscreenElement) exitFocus(); });
     window.addEventListener("resize", () => centerActive("auto"));
 
