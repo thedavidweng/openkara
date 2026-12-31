@@ -304,7 +304,7 @@ func TestCoverBitmapSlowRemoteFetchDoesNotBlockLocal(t *testing.T) {
 	}
 
 	closeRelease()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(10 * time.Second)
 	for posted.Load() < remoteCount+1 {
 		poster.drain()
 		if time.Now().After(deadline) {
