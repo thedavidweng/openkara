@@ -14,7 +14,7 @@ jobs:
   release-please:
     name: Release Please
     permissions: {}
-    uses: thedavidweng/.github/.github/workflows/release-please.yml@907a093fd4fbde1ef2be3ef24d415d58560067b8 # v1
+    uses: thedavidweng/.github/.github/workflows/release-please.yml@79c5987cc60e2ae073d3e3792053c6489ff521ab # v1.2.0
     with:
       app-id: ${{ vars.RELEASE_APP_ID }}
     secrets:

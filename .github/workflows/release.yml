@@ -20,7 +20,7 @@ concurrency:
 jobs:
   prepare:
     name: Prepare release
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 10
     permissions:
       contents: write
@@ -261,7 +261,7 @@ jobs:
     name: Publish release
     needs: [prepare, build]
     if: needs.prepare.outputs.upload == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
       contents: write
