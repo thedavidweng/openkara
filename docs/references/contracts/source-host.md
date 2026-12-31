@@ -255,8 +255,9 @@ manifest `source_id`, `package_id`, and `package_version`; otherwise the host
 returns `incompatible_plugin` and stops the source. Other operations have the
 30-second operation deadline. Each source has a 64 MiB memory limit.
 More than 4096 nested calls throw a `RangeError`, which fails only that call. A
-server has 15 seconds to send its response headers, so a silent server fails the
-request and not the source. When a source passes a deadline or the memory limit, the host
+request fails when the server sends no response headers for 15 seconds. The
+deadline of the call still applies, so a request that starts late, or one from
+`describe`, can reach that deadline first. When a source passes a deadline or the memory limit, the host
 stops the source and returns `source_unavailable` to all of its pending calls.
 The next call starts the source fresh, with no delay. A stop at a limit does
 not set the source's `last_error`. After four consecutive

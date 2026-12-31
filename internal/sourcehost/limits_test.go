@@ -4,8 +4,11 @@ package sourcehost
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRunawayRecursionFailsOnlyItsCall(t *testing.T) {
@@ -44,19 +47,44 @@ export default {
 	}
 }
 
-func TestSilentServerFailsBeforeTheCallDeadline(t *testing.T) {
+func TestSilentServerFailsOnlyItsRequest(t *testing.T) {
+	if responseHeaderTimeout >= operationTimeout {
+		t.Fatalf("response header timeout %v is not below the call deadline %v", responseHeaderTimeout, operationTimeout)
+	}
+	release := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+	defer upstream.Close()
+	defer close(release)
+	source := strings.Replace(pluginSource, "export default {", `export default {
+  async silent(params) {
+    try { await openkara.request({url: params.url}); } catch (error) { return {code: error.code}; }
+    return {code: ''};
+  },`, 1)
 	h := newTestHost(t)
-	installFixture(t, h, startRegistry(t, pluginSource, nil))
-	if err := h.CallSource(context.Background(), "fixture", "ping", map[string]any{"value": 1}, nil); err != nil {
-		t.Fatal(err)
+	installFixture(t, h, startRegistry(t, source, upstream))
+	ctx := context.Background()
+	ping := func() {
+		t.Helper()
+		if err := h.CallSource(ctx, "fixture", "ping", map[string]any{"value": 1}, nil); err != nil {
+			t.Fatal(err)
+		}
 	}
+	ping()
 	h.mu.Lock()
-	transport := h.runtimes["fixture"].transport
+	before := h.runtimes["fixture"]
 	h.mu.Unlock()
-	if timeout := transport.ResponseHeaderTimeout; timeout <= 0 || timeout >= operationTimeout {
-		t.Errorf("response header timeout = %v, call deadline = %v", timeout, operationTimeout)
+	if before.transport.ResponseHeaderTimeout != responseHeaderTimeout {
+		t.Fatalf("response header timeout = %v", before.transport.ResponseHeaderTimeout)
 	}
-	if transport.IdleConnTimeout <= 0 {
-		t.Error("idle connections never close")
+	before.transport.ResponseHeaderTimeout = 50 * time.Millisecond
+	var result struct{ Code string }
+	if err := h.CallSource(ctx, "fixture", "silent", map[string]any{"url": upstream.URL}, &result); err != nil || result.Code != networkFetchError().code {
+		t.Fatalf("silent server gave %q, %v", result.Code, err)
+	}
+	ping()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.runtimes["fixture"] != before {
+		t.Fatal("a silent server stopped the source")
 	}
 }

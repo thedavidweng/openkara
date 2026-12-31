@@ -47,10 +47,10 @@ constructor, including the async and generator variants. It has the `Date`,
 `WeakRef` intrinsics.
 
 The host calls `describe` with a 10-second deadline and every other method
-with a 30-second deadline. Each source has a 64 MiB memory limit,
-and more than 4096 nested calls throw a `RangeError`. At most 16 calls per source run at once; more
-fail as `busy` before dispatch. When a source passes a deadline or a limit,
-the host stops the source and fails all of its pending calls as
+with a 30-second deadline. Each source has a 64 MiB memory limit. More than
+4096 nested calls throw a `RangeError`, which fails only that call. At most 16
+calls per source run at once; more fail as `busy` before dispatch. When a
+source passes a deadline or the memory limit, the host stops the source and fails all of its pending calls as
 `source_unavailable`. The next call starts the source fresh. An embedded
 source has no crash-restart backoff. The host stops an idle source after
 60 seconds without calls or active work. The source's in-memory state,

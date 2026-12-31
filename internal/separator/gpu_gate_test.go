@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -104,6 +105,33 @@ func TestGPUGateValidatesEverySongWithoutAnIdentity(t *testing.T) {
 	for range 2 {
 		if b, err := g.open(t, 0, testPCM(20000)); err != nil || b != g.gpu || g.cpu == nil {
 			t.Fatalf("GPU was not compared again: %v", err)
+		}
+	}
+}
+
+func TestGPUGateSavesNothingWhenAnUpdateReplacesTheModel(t *testing.T) {
+	for _, during := range []model.ExecutionProvider{model.ExecutionProviderWebGPU, model.ExecutionProviderCPU} {
+		g := newGate(t)
+		if err := os.MkdirAll(filepath.Dir(g.path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(g.path, []byte("old"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		open := g.svc.opts.BackendFactory
+		g.svc.opts.BackendFactory = func(ctx context.Context, path string, provider model.ExecutionProvider) (InferenceBackend, error) {
+			if provider == during {
+				if err := os.WriteFile(path, []byte("updated"), 0o600); err != nil {
+					return nil, err
+				}
+			}
+			return open(ctx, path, provider)
+		}
+		if _, err := g.open(t, 0.01, testPCM(20000)); err != nil {
+			t.Fatal(err)
+		}
+		if readGPUVerdict(g.path, g.id) != nil {
+			t.Errorf("a result was saved although the model changed while %s opened", during)
 		}
 	}
 }

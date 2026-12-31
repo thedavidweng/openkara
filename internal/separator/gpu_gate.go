@@ -70,6 +70,17 @@ func currentGPUIdentity(modelPath string) (gpuIdentity, error) {
 	return id, nil
 }
 
+var errModelReplaced = errors.New("the model was replaced while it was opened")
+
+// fileRevision changes when an update replaces the file.
+func fileRevision(path string) string {
+	info, err := os.Stat(path)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprint(info.Size(), info.ModTime().UnixNano())
+}
+
 func gpuVerdictPath(modelPath string, id gpuIdentity) string {
 	key, _ := json.Marshal(id)
 	return filepath.Join(filepath.Dir(modelPath), ".webgpu-validation", sha256HexBytes(key)+".json")
@@ -91,6 +102,7 @@ func readGPUVerdict(modelPath string, id gpuIdentity) *gpuVerdict {
 // return wrong numbers without an error, so it has to match the CPU on one
 // window of the song before it may separate anything (ADR 0046).
 func (s *Service) openSeparationBackend(ctx context.Context, modelPath string, provider model.ExecutionProvider, input PCM) (InferenceBackend, error) {
+	revision := fileRevision(modelPath)
 	backend, err := s.opts.BackendFactory(ctx, modelPath, provider)
 	if err != nil {
 		return nil, err
@@ -104,7 +116,11 @@ func (s *Service) openSeparationBackend(ctx context.Context, modelPath string, p
 		return backend, nil
 	}
 
+	// The saved result has to describe the model that both sessions opened.
 	id, idErr := s.gpuIdentity(modelPath)
+	if idErr == nil && fileRevision(modelPath) != revision {
+		idErr = errModelReplaced
+	}
 	var known *gpuVerdict
 	if idErr == nil {
 		known = readGPUVerdict(modelPath, id)
@@ -117,6 +133,9 @@ func (s *Service) openSeparationBackend(ctx context.Context, modelPath string, p
 	if err != nil {
 		_ = backend.Close()
 		return nil, err
+	}
+	if idErr == nil && fileRevision(modelPath) != revision {
+		idErr = errModelReplaced
 	}
 	verdict := known
 	if verdict == nil {
