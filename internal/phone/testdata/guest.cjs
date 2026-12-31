@@ -764,8 +764,106 @@ async function main() {
       if (!ok) throw Error();
     };
     await checkControlContrast();
+    step = "check slider accessibility";
+    const postOffset = (deltaMs) => pocket.evaluate((delta) => fetch("api/lyrics/offset", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-OpenKara-Phone": "1" },
+      body: JSON.stringify({ deltaMs: delta }),
+    }), deltaMs);
+    const checkSlider = async (id, name, probes, hasDot) => {
+      const locator = pocket.getByRole("slider", { name, exact: true });
+      if (await locator.count() !== 1 || await locator.getAttribute("id") !== id) throw Error();
+      const staticOk = await pocket.evaluate(({ id, name, hasDot }) => {
+        const input = document.getElementById(id);
+        const container = input?.closest(".slider");
+        const head = container?.querySelector(".slider-head");
+        const label = head?.querySelector(`label[for="${id}"]`);
+        const readout = document.getElementById(`${id}-value`);
+        const dot = head?.querySelector(".dot");
+        if (!input || !container || container.tagName !== "DIV" || !head || !label || !readout) return false;
+        if (input.labels?.length !== 1 || input.labels[0] !== label) return false;
+        if (label.textContent.trim() !== name) return false;
+        if (readout.getAttribute("aria-hidden") !== "true") return false;
+        if (hasDot && dot?.getAttribute("aria-hidden") !== "true") return false;
+        const vt = input.getAttribute("aria-valuetext");
+        return /^\d+%$/.test(vt) && readout.textContent === vt;
+      }, { id, name, hasDot });
+      if (!staticOk) throw Error();
+      const liveOk = await pocket.evaluate(({ id, probes }) => {
+        const input = document.getElementById(id);
+        const readout = document.getElementById(`${id}-value`);
+        let changed = false;
+        const onChange = () => { changed = true; };
+        input.addEventListener("change", onChange);
+        try {
+          for (const { value, text, fill } of probes) {
+            input.value = String(value);
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+            if (changed) return false;
+            if (input.getAttribute("aria-valuetext") !== text) return false;
+            if (readout.textContent !== text) return false;
+            if (input.style.getPropertyValue("--fill-width") !== fill) return false;
+          }
+          return true;
+        } finally {
+          input.removeEventListener("change", onChange);
+        }
+      }, { id, probes });
+      if (!liveOk) throw Error();
+    };
+    const checkSnapshotGuard = async (id, draftValue, draftText, draftFill, serverValue, serverText) => {
+      const beforeOffset = await pocket.locator("#offset-value").textContent();
+      await pocket.locator(`#${id}`).focus();
+      await pocket.evaluate(({ id, draftValue }) => {
+        const input = document.getElementById(id);
+        input.value = String(draftValue);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }, { id, draftValue });
+      await postOffset(500);
+      await pocket.waitForFunction((prev) => document.getElementById("offset-value").textContent !== prev, beforeOffset);
+      const preserved = await pocket.evaluate(({ id, draftValue, draftText, draftFill }) => {
+        const input = document.getElementById(id);
+        const readout = document.getElementById(`${id}-value`);
+        return document.activeElement === input &&
+          input.value === String(draftValue) &&
+          input.getAttribute("aria-valuetext") === draftText &&
+          readout.textContent === draftText &&
+          input.style.getPropertyValue("--fill-width") === draftFill;
+      }, { id, draftValue, draftText, draftFill });
+      if (!preserved) throw Error();
+      await pocket.evaluate((id) => document.getElementById(id).blur(), id);
+      await postOffset(-500);
+      await pocket.waitForFunction((prev) => document.getElementById("offset-value").textContent === prev, beforeOffset);
+      const synced = await pocket.evaluate(({ id, serverValue, serverText }) => {
+        const input = document.getElementById(id);
+        const readout = document.getElementById(`${id}-value`);
+        return Number(input.value) === serverValue &&
+          input.getAttribute("aria-valuetext") === serverText &&
+          readout.textContent === serverText;
+      }, { id, serverValue, serverText });
+      if (!synced) throw Error();
+    };
+    await checkSlider("volume", "Volume", [{ value: 0.42, text: "42%", fill: "42%" }], false);
+    await checkSlider("vocals", "Vocals", [{ value: 0.35, text: "35%", fill: "35%" }], true);
+    await checkSlider("accompaniment", "Accompaniment", [{ value: 0.68, text: "68%", fill: "68%" }], true);
+    await checkSnapshotGuard("volume", 0.42, "42%", "42%", 0.8, "80%");
+    await pocket.locator("#volume").focus();
+    await pocket.keyboard.press("ArrowRight");
+    if (await pocket.evaluate(() => document.getElementById("volume").getAttribute("aria-valuetext") !== "81%" || document.getElementById("volume-value").textContent !== "81%")) throw Error();
+    await pocket.keyboard.press("ArrowLeft");
     await pocket.locator("#sound-done").click();
     await pocket.locator("#scrim").waitFor({ state: "hidden" });
+    await pocket.locator('button[data-tab="mic"]').click();
+    await pocket.locator("#mic-gain").waitFor();
+    await checkSlider("mic-gain", "Mic level", [
+      { value: 0, text: "0%", fill: "0%" },
+      { value: 2.35, text: "235%", fill: "58.75%" },
+      { value: 4, text: "400%", fill: "100%" },
+    ], false);
+    await checkSlider("mic-reverb", "Reverb", [{ value: 0.65, text: "65%", fill: "65%" }], false);
+    await checkSnapshotGuard("mic-gain", 2.35, "235%", "58.75%", 1, "100%");
+    await pocket.locator('button[data-tab="now"]').click();
+    await pocket.locator("#lyrics-list .lyric-line.active").waitFor();
     step = "reflow short viewports";
     // Portrait baseline at 320x568 stays locked to 100dvh with internal scrolling.
     const portraitOk = await pocket.evaluate(() => {
