@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
@@ -139,6 +140,32 @@ func leaveSourceForLyrics(store *appstate.Store) {
 	}
 }
 
+func maybeShowStreamingPreviewImportHint(store *appstate.Store) {
+	if store == nil || store.Services == nil || store.Services.Config == nil {
+		return
+	}
+	cfg := store.Services.Config.Config()
+	if cfg.EffectiveStreamingPreviewImportHintSeen() {
+		return
+	}
+	var shouldNotify bool
+	if err := store.Services.Config.Update(func(c *config.AppConfig) {
+		if c.EffectiveStreamingPreviewImportHintSeen() {
+			return
+		}
+		seen := true
+		c.StreamingPreviewImportHintSeen = &seen
+		shouldNotify = true
+	}); err != nil || !shouldNotify {
+		return
+	}
+	store.Notify(
+		appstate.ToastInfo,
+		store.T("catalog.streaming.previewImportHintTitle"),
+		store.T("catalog.streaming.previewImportHintBody"),
+	)
+}
+
 func playStreamingTrack(store *appstate.Store, track model.StreamingTrack) {
 	if track.LibrarySongID != nil && *track.LibrarySongID != "" {
 		playLibrarySong(store, *track.LibrarySongID)
@@ -148,13 +175,25 @@ func playStreamingTrack(store *appstate.Store, track model.StreamingTrack) {
 		notifyStreamingPlaybackUnavailable(store, track)
 		return
 	}
+	canImport := false
+	if source, session := streamingTrackSource(store, track); source != nil {
+		canImport = source.Allows("import", session)
+	}
 	if store.Services != nil && store.Services.Catalog != nil {
 		runValue(store, "Play streaming preview", func(ctx context.Context) (model.StreamingPreview, error) {
 			return store.Services.Catalog.Preview(ctx, track.SourceID, track.RemoteTrackID)
 		}, func(preview model.StreamingPreview) {
 			leaveSourceForLyrics(store)
 			if store.Services != nil && store.Services.Audio != nil {
-				store.Run("Play streaming preview", func(ctx context.Context) error { return store.Services.Audio.PlayStream(ctx, preview) })
+				store.Run("Play streaming preview", func(ctx context.Context) error {
+					if err := store.Services.Audio.PlayStream(ctx, preview); err != nil {
+						return err
+					}
+					if canImport && preview.Multitrack == nil {
+						maybeShowStreamingPreviewImportHint(store)
+					}
+					return nil
+				})
 			}
 		})
 	}

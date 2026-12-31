@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"sync"
+	"time"
 
 	amcore "github.com/SyngUp/amcore-hiro-go"
 	"github.com/SyngUp/amcore-hiro-go/amsdk"
@@ -33,11 +34,19 @@ type Provider struct {
 	client   *amsdk.Client
 	creds    credentials.Store
 	musicKit MusicKitBridge
+	cacheDir string
 
-	mu         sync.Mutex
-	closed     bool
-	cloudCache map[string]cloudLibraryCacheEntry
-	mkSession  *MusicKitSession
+	mu              sync.Mutex
+	closed          bool
+	cloudCache      map[string]cloudLibraryCacheEntry
+	cloudGen        map[string]uint64
+	cloudSaveTimers map[string]*time.Timer
+	cloudDirty      map[string]bool
+	cloudSaveMu     sync.Mutex
+	cloudSaveWG     sync.WaitGroup
+	daapSessions    map[string]cachedDAAPSession
+	flights         map[string]*inFlightCall
+	mkSession       *MusicKitSession
 }
 
 // New opens the account manager, loading any stored accounts. It never starts
@@ -62,10 +71,16 @@ func New(opts Options) (*Provider, error) {
 		return nil, fmt.Errorf("apple: open account manager: %w", err)
 	}
 	p := &Provider{
-		client:     client,
-		creds:      opts.Credentials,
-		musicKit:   opts.MusicKit,
-		cloudCache: map[string]cloudLibraryCacheEntry{},
+		client:          client,
+		creds:           opts.Credentials,
+		musicKit:        opts.MusicKit,
+		cacheDir:        opts.CacheDir,
+		cloudCache:      map[string]cloudLibraryCacheEntry{},
+		cloudGen:        map[string]uint64{},
+		cloudSaveTimers: map[string]*time.Timer{},
+		cloudDirty:      map[string]bool{},
+		daapSessions:    map[string]cachedDAAPSession{},
+		flights:         map[string]*inFlightCall{},
 	}
 	p.loadStoredMusicKitSession()
 	return p, nil
@@ -80,6 +95,7 @@ func (p *Provider) Close() error {
 	}
 	p.closed = true
 	p.mu.Unlock()
+	p.flushCloudCaches()
 	return p.client.Close()
 }
 
@@ -136,11 +152,16 @@ func (p *Provider) RemoveAccount(selector string) error {
 	if err := p.checkOpen(); err != nil {
 		return err
 	}
+	resolvedID := selector
+	if _, info, err := p.client.Manager().Account(selector); err == nil && info.ID != "" {
+		resolvedID = info.ID
+	}
 	err := p.client.Manager().RemoveAccount(selector)
 	if err == nil {
-		p.mu.Lock()
-		delete(p.cloudCache, selector)
-		p.mu.Unlock()
+		p.clearCloudCache(resolvedID)
+		if selector != resolvedID {
+			p.clearCloudCache(selector)
+		}
 	}
 	return err
 }

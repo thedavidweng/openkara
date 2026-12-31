@@ -790,3 +790,55 @@ func TestDistinctSameNamePlaylistsAndTransientDAAPFailureRetry(t *testing.T) {
 		t.Fatalf("expected transient DAAP playlist failure to retry and recover, attempts=%d items=%+v", attempts, second.Items)
 	}
 }
+
+func TestRefreshForcesBothTracksAndPlaylists(t *testing.T) {
+	cfg, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	enabled := true
+	_ = cfg.Update(func(c *config.AppConfig) { c.ITunesSourceEnabled = &enabled })
+
+	var trackForce, playlistForce bool
+	src := New(Options{
+		Config:      cfg,
+		Credentials: credentials.NewMemoryStore(),
+		CloudTracksProvider: func(_ context.Context, force bool) ([]NativeCloudTrack, error) {
+			if force {
+				trackForce = true
+			}
+			return []NativeCloudTrack{{AccountID: "acc-1", CloudID: 1, Title: "Song", Artist: "Artist"}}, nil
+		},
+		CloudPlaylistsProvider: func(_ context.Context, force bool) ([]NativeCloudPlaylist, error) {
+			if force {
+				playlistForce = true
+			}
+			return []NativeCloudPlaylist{{AccountID: "acc-1", ContainerID: 5, Name: "List"}}, nil
+		},
+		CloudPlaylistTracksProvider: func(context.Context, string, uint32) ([]uint32, error) {
+			return []uint32{1}, nil
+		},
+	})
+	src.mu.Lock()
+	src.local = &LocalLibrary{}
+	src.localLoaded = time.Now()
+	src.mu.Unlock()
+
+	var out map[string]any
+	if err := src.Call(context.Background(), "playlists", map[string]any{}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if err := src.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	src.mu.Lock()
+	src.local = &LocalLibrary{}
+	src.localLoaded = time.Now()
+	src.mu.Unlock()
+	if err := src.Call(context.Background(), "playlists", map[string]any{}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !trackForce || !playlistForce {
+		t.Fatalf("expected Refresh to force both tracks and playlists: trackForce=%v playlistForce=%v", trackForce, playlistForce)
+	}
+}

@@ -805,7 +805,12 @@ func streamingTrackList(store *appstate.Store, theme uikit.Theme, tracks *ui.Sig
 			specs[i] = column.TableColumn
 		}
 		table := ui.Table(tracks, trackKey, specs, func(track model.StreamingTrack, col int) { columns[col].cell(track) })
-		table.SelectMany(actions.selected).OnActivate(func(track model.StreamingTrack) { playStreamingTrack(store, track) }).
+		table.SelectMany(actions.selected).OnActivate(func(track model.StreamingTrack) {
+			if actions.selected != nil {
+				actions.selected.Clear()
+			}
+			playStreamingTrack(store, track)
+		}).
 			CellMenu(func(menu *ui.Menu, track model.StreamingTrack, _ int) {
 				streamingTrackMenu(store, menu, track, actions)
 			}).

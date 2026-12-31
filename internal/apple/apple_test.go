@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	amcore "github.com/SyngUp/amcore-hiro-go"
 	"github.com/SyngUp/amcore-hiro-go/account"
@@ -326,5 +327,58 @@ func TestFairPlayDetectionGuards(t *testing.T) {
 		if looksProtectedContentType(ct) {
 			t.Errorf("looksProtectedContentType(%q) = true, want false", ct)
 		}
+	}
+}
+
+func TestCloudLibraryDiskCacheRoundTripAndClear(t *testing.T) {
+	stateDir := t.TempDir()
+	cacheDir := t.TempDir()
+	store := credentials.NewMemoryStore()
+
+	p1, err := New(Options{StateDir: stateDir, CacheDir: cacheDir, Credentials: store})
+	if err != nil {
+		t.Fatalf("New p1: %v", err)
+	}
+	now := time.Now().Truncate(time.Second)
+	p1.mu.Lock()
+	p1.cloudCache["acc-1"] = cloudLibraryCacheEntry{
+		diskLoaded: true,
+		tracks:     []CloudTrack{{AccountID: "acc-1", CloudID: 42, Title: "Cached Song", Artist: "Artist"}},
+		playlists:  []CloudPlaylist{{AccountID: "acc-1", ContainerID: 7, Name: "Favorites"}},
+		plTrackIDs: map[uint32][]uint32{7: {42}},
+		loaded:     now,
+		plLoaded:   now,
+	}
+	p1.scheduleCloudCacheSaveLocked("acc-1")
+	p1.mu.Unlock()
+	if err := p1.Close(); err != nil {
+		t.Fatalf("Close p1: %v", err)
+	}
+
+	p2, err := New(Options{StateDir: stateDir, CacheDir: cacheDir, Credentials: store})
+	if err != nil {
+		t.Fatalf("New p2: %v", err)
+	}
+	defer func() { _ = p2.Close() }()
+
+	loaded := p2.ensureCloudCacheLoaded("acc-1")
+	if len(loaded.tracks) != 1 || loaded.tracks[0].CloudID != 42 {
+		t.Fatalf("reloaded tracks = %+v, want CloudID 42", loaded.tracks)
+	}
+	if len(loaded.playlists) != 1 || loaded.playlists[0].ContainerID != 7 {
+		t.Fatalf("reloaded playlists = %+v, want ContainerID 7", loaded.playlists)
+	}
+	if got := loaded.plTrackIDs[7]; len(got) != 1 || got[0] != 42 {
+		t.Fatalf("reloaded plTrackIDs = %+v, want [42]", got)
+	}
+
+	p2.clearCloudCache("acc-1")
+	p3, err := New(Options{StateDir: stateDir, CacheDir: cacheDir, Credentials: store})
+	if err != nil {
+		t.Fatalf("New p3: %v", err)
+	}
+	defer func() { _ = p3.Close() }()
+	if cleared := p3.ensureCloudCacheLoaded("acc-1"); len(cleared.tracks) != 0 || len(cleared.playlists) != 0 {
+		t.Fatalf("expected cleared disk cache, got %+v", cleared)
 	}
 }
