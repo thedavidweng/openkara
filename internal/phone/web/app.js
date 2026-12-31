@@ -650,16 +650,22 @@
     input.style.setProperty("--fill-width", `${Math.max(0, Math.min(100, percent))}%`);
   }
 
-  function setRange(input, value, text) {
-    if (document.activeElement !== input) {
-      input.value = String(value);
-      setRangeFill(input);
-    }
+  function percent(value) { return `${Math.round((value || 0) * 100)}%`; }
+
+  function syncRangeControl(input) {
+    setRangeFill(input);
+    const text = percent(Number(input.value));
+    input.setAttribute("aria-valuetext", text);
     const label = $(`${input.id}-value`);
     if (label) label.textContent = text;
   }
 
-  function percent(value) { return `${Math.round((value || 0) * 100)}%`; }
+  function setRange(input, value) {
+    if (document.activeElement !== input) {
+      input.value = String(value ?? 0);
+      syncRangeControl(input);
+    }
+  }
 
   function setCover(image, songId, cover = `api/art/${encodeURIComponent(songId)}`) {
     if (image.dataset.cover === cover) return;
@@ -738,10 +744,10 @@
       syncSeek();
     }
     setPlayIcons(now.playing);
-    setRange(els.volume, now.volume, percent(now.volume));
+    setRange(els.volume, now.volume);
     setHiddenPreservingFocus(els.stemControls, !now.stems, [els.volume, els.soundTitle]);
-    setRange(els.vocals, now.vocals, percent(now.vocals));
-    setRange(els.accompaniment, now.accompaniment, percent(now.accompaniment));
+    setRange(els.vocals, now.vocals);
+    setRange(els.accompaniment, now.accompaniment);
     renderStepperValues();
     renderClock();
   }
@@ -1698,8 +1704,8 @@
     els.micStatus.classList.toggle("error", micFailed);
     setLiveText(els.micAlert, micFailed ? status : "");
     if (mic) {
-      setRange(els.micGain, mic.gain, `${Math.round((mic.gain || 0) * 100)}%`);
-      setRange(els.micReverb, mic.reverb, percent(mic.reverb));
+      setRange(els.micGain, mic.gain);
+      setRange(els.micReverb, mic.reverb);
       if (document.activeElement !== els.popFilter) els.popFilter.checked = !!mic.popFilter;
     }
   }
@@ -2013,8 +2019,8 @@
     els.vocals.addEventListener("change", sendStems);
     els.accompaniment.addEventListener("change", sendStems);
     for (const input of [els.volume, els.vocals, els.accompaniment, els.micGain, els.micReverb]) {
-      input.addEventListener("input", () => setRangeFill(input));
-      setRangeFill(input);
+      input.addEventListener("input", () => syncRangeControl(input));
+      syncRangeControl(input);
     }
 
     const pitch = () => snapshot?.now?.pitch || 0;

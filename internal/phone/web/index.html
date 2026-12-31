@@ -114,8 +114,8 @@
         </div>
         <div id="mic-alert" class="sr-only" role="alert" aria-atomic="true"></div>
         <div class="card mic-controls remote-only">
-          <label class="slider"><span class="slider-head"><span data-i18n="settings.microphone.volume">Microphone volume</span><b id="mic-gain-value"></b></span><input id="mic-gain" type="range" min="0" max="4" step="0.05"></label>
-          <label class="slider"><span class="slider-head"><span data-i18n="settings.microphone.reverb">Reverb</span><b id="mic-reverb-value"></b></span><input id="mic-reverb" type="range" min="0" max="1" step="0.01"></label>
+          <div class="slider"><div class="slider-head"><label for="mic-gain" data-i18n="settings.microphone.volume">Microphone volume</label><b id="mic-gain-value" aria-hidden="true"></b></div><input id="mic-gain" type="range" min="0" max="4" step="0.05"></div>
+          <div class="slider"><div class="slider-head"><label for="mic-reverb" data-i18n="settings.microphone.reverb">Reverb</label><b id="mic-reverb-value" aria-hidden="true"></b></div><input id="mic-reverb" type="range" min="0" max="1" step="0.01"></div>
           <label class="switch-row"><span><span data-i18n="settings.microphone.popFilter">Pop filter</span><small data-i18n="settings.microphone.popFilterHint">Softens hard consonants.</small></span><input id="pop-filter" type="checkbox" role="switch"></label>
         </div>
       </section>
@@ -200,10 +200,10 @@
       <h2 id="sound-title" tabindex="-1" data-i18n="phone.sound">Sound</h2>
       <button id="sound-done" class="text-button" type="button" data-i18n="phone.done">Done</button>
     </div>
-    <label class="slider"><span class="slider-head"><span data-i18n="player.volume">Volume</span><b id="volume-value"></b></span><input id="volume" type="range" min="0" max="1" step="0.01"></label>
+    <div class="slider"><div class="slider-head"><label for="volume" data-i18n="player.volume">Volume</label><b id="volume-value" aria-hidden="true"></b></div><input id="volume" type="range" min="0" max="1" step="0.01"></div>
     <div id="stem-controls" class="card stems">
-      <label class="slider vocals"><span class="slider-head"><span class="dot"></span><span data-i18n="stems.vocals">Vocals</span><b id="vocals-value"></b></span><input id="vocals" type="range" min="0" max="1" step="0.01"></label>
-      <label class="slider accomp"><span class="slider-head"><span class="dot"></span><span data-i18n="stems.accompaniment">Accompaniment</span><b id="accompaniment-value"></b></span><input id="accompaniment" type="range" min="0" max="1" step="0.01"></label>
+      <div class="slider vocals"><div class="slider-head"><span class="dot" aria-hidden="true"></span><label for="vocals" data-i18n="stems.vocals">Vocals</label><b id="vocals-value" aria-hidden="true"></b></div><input id="vocals" type="range" min="0" max="1" step="0.01"></div>
+      <div class="slider accomp"><div class="slider-head"><span class="dot" aria-hidden="true"></span><label for="accompaniment" data-i18n="stems.accompaniment">Accompaniment</label><b id="accompaniment-value" aria-hidden="true"></b></div><input id="accompaniment" type="range" min="0" max="1" step="0.01"></div>
     </div>
     <div class="stepper-row">
       <span data-i18n="player.key">Key</span>
