@@ -65,6 +65,7 @@ type Service struct {
 	runtimeInstallMu sync.Mutex
 	catalogMu        sync.Mutex
 	catalog          *VerifiedCatalog
+	gpuIdentity      func(modelPath string) (gpuIdentity, error)
 }
 
 func NewService(opts ServiceOptions) *Service {
@@ -87,7 +88,7 @@ func NewService(opts ServiceOptions) *Service {
 			return err
 		}
 	}
-	return &Service{opts: opts, statuses: map[string]model.SeparationStatus{}, cancels: map[string]context.CancelFunc{}, bootstrap: !customBackend}
+	return &Service{opts: opts, statuses: map[string]model.SeparationStatus{}, cancels: map[string]context.CancelFunc{}, bootstrap: !customBackend, gpuIdentity: currentGPUIdentity}
 }
 
 func (s *Service) separationPrefs() (model.StemMode, model.ModelVariant, model.ExecutionProvider) {

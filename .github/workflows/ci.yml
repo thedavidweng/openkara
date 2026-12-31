@@ -52,6 +52,12 @@ jobs:
       - name: Gate
         run: mise run gate
 
+      # Calls the released engine through every C API index that OpenKara uses.
+      - name: Test the separation engine
+        env:
+          OPENKARA_TEST_ENGINE: ${{ runner.temp }}/engine
+        run: go test ./internal/separator -run 'TestShippedEngine$' -count=1 -v
+
       - name: Build macOS MusicKit bridge
         run: bash scripts/build-macos-musickit-bridge.sh arm64
 
@@ -101,6 +107,12 @@ jobs:
       - name: Test
         run: go test ./...
 
+      # Calls the released engine through every C API index that OpenKara uses.
+      - name: Test the separation engine
+        env:
+          OPENKARA_TEST_ENGINE: ${{ runner.temp }}/engine
+        run: go test ./internal/separator -run 'TestShippedEngine$' -count=1 -v
+
       - name: Install NSIS
         run: |
           sudo apt-get update
@@ -128,6 +140,12 @@ jobs:
 
       - name: Test
         run: go test ./...
+
+      # Calls the released engine through every C API index that OpenKara uses.
+      - name: Test the separation engine
+        env:
+          OPENKARA_TEST_ENGINE: ${{ runner.temp }}/engine
+        run: go test ./internal/separator -run 'TestShippedEngine$' -count=1 -v
 
   browser:
     name: Website and phone page in a browser
