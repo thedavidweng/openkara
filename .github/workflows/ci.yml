@@ -4,16 +4,42 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "7 10 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }} # A push must not cancel a scheduled run.
+  cancel-in-progress: true
 
 jobs:
+  changes:
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # Find the last scheduled run that passed.
+      pull-requests: read # Find the pull request of a pushed commit.
+    outputs:
+      code: ${{ steps.changes.outputs.code }}
+      full: ${{ steps.changes.outputs.full }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: changes
+        uses: thedavidweng/.github/changes@205dc855d06e1dde491eb50989986c2417e95ca9 # v1.3.0
+        with:
+          full-paths: '(^|/)go\.(mod|sum)$|_(windows|darwin|unix)(_test)?\.go$|\.(m|mm|swift|c|h)$|^(native|packaging|build|resources)/|^(mise\.toml|mygo\.config\.ts)$'
+          code-paths: '^\.github/workflows/cla\.yml$'
+
   macos-gate:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.full != 'false' }}
     name: macOS gate and build
     runs-on: macos-latest
     timeout-minutes: 30
@@ -24,30 +50,7 @@ jobs:
 
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
 
-      # Cache only build/module data; platform and toolchain identity prevent
-      # stale CGO objects after an image or Xcode update.
-      - name: Locate Go caches
-        id: go-cache-paths
-        shell: bash
-        run: |
-          set -euo pipefail
-          {
-            printf 'build=%s\n' "$(go env GOCACHE)"
-            printf 'modules=%s\n' "$(go env GOMODCACHE)"
-            printf 'toolchain=%s-%s-%s\n' "$(go env GOVERSION)" "${ImageVersion:-no-image-version}" "$(xcodebuild -version | shasum -a 256 | cut -c1-16)"
-            printf 'week=%s\n' "$(date -u +%Y-%W)"
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Restore Go caches
-        id: go-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ steps.go-cache-paths.outputs.build }}
-            ${{ steps.go-cache-paths.outputs.modules }}
-          key: openkara-go-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-cache-paths.outputs.toolchain }}-${{ hashFiles('go.mod', 'go.sum', 'mise.toml') }}-${{ steps.go-cache-paths.outputs.week }}
-          restore-keys: |
-            openkara-go-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-cache-paths.outputs.toolchain }}-${{ hashFiles('go.mod', 'go.sum', 'mise.toml') }}-
+      - uses: thedavidweng/.github/go-cache@205dc855d06e1dde491eb50989986c2417e95ca9 # v1.3.0
 
       - name: Gate
         run: mise run gate
@@ -68,22 +71,9 @@ jobs:
           app="$(find "$RUNNER_TEMP/mygo-smoke" -type d -name OpenKara.app -prune | head -n 1)"
           test -s "$app/Contents/Resources/musickit/libopenkara_musickit.dylib"
 
-      # Default-branch caches are never populated by untrusted fork PRs.
-      - name: Save Go caches
-        if: >-
-          success() && steps.go-cache.outputs.cache-hit != 'true' &&
-          (github.event_name == 'push' && github.ref == 'refs/heads/main' ||
-          github.event_name == 'pull_request' &&
-          github.event.pull_request.head.repo.full_name == github.repository &&
-          github.event.pull_request.user.login == github.repository_owner)
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ steps.go-cache-paths.outputs.build }}
-            ${{ steps.go-cache-paths.outputs.modules }}
-          key: ${{ steps.go-cache.outputs.cache-primary-key }}
-
   ubuntu:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     name: Ubuntu checks and cross-build
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -95,7 +85,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
+
+      - uses: thedavidweng/.github/go-cache@205dc855d06e1dde491eb50989986c2417e95ca9 # v1.3.0
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -122,6 +114,8 @@ jobs:
         run: go tool mygo build -platform windows/amd64,linux/amd64 -o "$RUNNER_TEMP/mygo-smoke"
 
   windows:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.full != 'false' }}
     name: Windows checks
     runs-on: windows-latest
     timeout-minutes: 30
@@ -133,7 +127,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
+
+      - uses: thedavidweng/.github/go-cache@205dc855d06e1dde491eb50989986c2417e95ca9 # v1.3.0
 
       - name: Vet
         run: go vet ./...
@@ -148,6 +144,8 @@ jobs:
         run: go test ./internal/separator -run 'TestShippedEngine$' -count=1 -v
 
   browser:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     name: Website and phone page in a browser
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -157,6 +155,8 @@ jobs:
           persist-credentials: false
 
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+
+      - uses: thedavidweng/.github/go-cache@205dc855d06e1dde491eb50989986c2417e95ca9 # v1.3.0
 
       - name: Install dependencies
         run: |
@@ -183,13 +183,26 @@ jobs:
   ci-gate:
     name: CI Gate
     if: always()
-    needs: [macos-gate, ubuntu, windows, browser]
+    needs: [changes, macos-gate, ubuntu, windows, browser]
     runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:
-      - name: Require every job to succeed
+      - name: Require every job that ran to succeed
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "$RESULTS"
-          for result in $RESULTS; do [ "$result" = success ] || exit 1; done
+          for result in $RESULTS; do [ "$result" = success ] || [ "$result" = skipped ] || exit 1; done
+
+  report:
+    needs: [changes, macos-gate, ubuntu, windows, browser]
+    if: ${{ always() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      actions: read # Find the last scheduled run that passed.
+      issues: write # Open and close the failure issue.
+    steps:
+      - uses: thedavidweng/.github/full-run-report@205dc855d06e1dde491eb50989986c2417e95ca9 # v1.3.0
+        with:
+          needs: ${{ toJSON(needs) }}
