@@ -1,7 +1,7 @@
 # Streaming Source host API
 
 The sandboxed host API of a protocol 2.0 Streaming Source. The embedded
-QuickJS engine gives each source exactly one global `openkara` object plus
+JavaScript engine gives each source exactly one global `openkara` object plus
 `setTimeout` and `clearTimeout`. There is no other capability: no
 filesystem, no process, no sockets, no module loader, no `eval`, and no
 `Function` constructor. See the [protocol reference](streaming-source-protocol.md)

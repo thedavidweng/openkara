@@ -239,7 +239,7 @@ check that a repository has a release. See
 [ADR 0062](../../adr/0062-list-community-sources-by-github-topic.md).
 
 A release with runtime kind `openkara-js` and major 1 runs in the embedded
-QuickJS engine inside the host process. The host reads the manifest `entry`
+moejs engine ([ADR 0068](../../adr/0068-run-streaming-sources-on-moejs.md)) inside the host process. The host reads the manifest `entry`
 file as one ES module. The module's default export is an object. Each protocol
 method is a method of that object with the method name. The host calls the
 method with the request params as one JSON argument. The method returns a
@@ -247,14 +247,16 @@ JSON-compatible value or a promise. A thrown object with a known protocol error
 `code` becomes that error; other throws become `internal`. A missing method
 returns `unsupported_operation`. A result is at most 1 MiB of JSON.
 
-Each running source has its own engine runtime, context, and thread. Sources
+Each running source has its own engine runtime and event loop. Sources
 share no globals. The context has no `eval` and no `Function` constructor
 (including the async and generator variants). The host calls `describe` first
 with a 10-second deadline. The result must contain protocol major 2 and the
 manifest `source_id`, `package_id`, and `package_version`; otherwise the host
 returns `incompatible_plugin` and stops the source. Other operations have the
-30-second operation deadline. Each source has a 64 MiB memory limit and a
-1 MiB script stack limit. When a source passes a deadline or a limit, the host
+30-second operation deadline. Each source has a 64 MiB memory limit.
+More than 4096 nested calls throw a `RangeError`, which fails only that call. A
+server has 15 seconds to send its response headers, so a silent server fails the
+request and not the source. When a source passes a deadline or the memory limit, the host
 stops the source and returns `source_unavailable` to all of its pending calls.
 The next call starts the source fresh, with no delay. A stop at a limit does
 not set the source's `last_error`. After four consecutive

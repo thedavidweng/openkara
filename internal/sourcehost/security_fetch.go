@@ -569,10 +569,6 @@ func SecureDialContextFunc(allowLoopback func() bool) func(context.Context, stri
 	}
 }
 
-func secureDialContext(allowLoopback bool) func(context.Context, string, string) (net.Conn, error) {
-	return SecureDialContext(allowLoopback)
-}
-
 // localNameIP stands for a name that needs no lookup to be known as local:
 // localhost names map to loopback, and single-label names and local-network
 // suffixes to a private address. Other names return nil.

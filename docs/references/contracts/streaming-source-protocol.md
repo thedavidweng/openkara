@@ -11,7 +11,7 @@ installation, lifecycle, and media boundaries, and the
 Protocol 2.x keeps the methods, data shapes, capabilities, authentication
 flows, cursors, and error codes of protocol 1.0. The runtime and the
 transport changed: a protocol 2.0 package is one ES module that the host
-runs in an embedded QuickJS engine instead of a Node stdio process. The
+runs in an embedded JavaScript engine instead of a Node stdio process. The
 [changes from protocol 1.0](#changes-from-protocol-10) section lists every
 difference. The application no longer runs protocol 1.0 packages and has no
 stdio transport: it marks Node-based installations as needing replacement
@@ -47,8 +47,8 @@ constructor, including the async and generator variants. It has the `Date`,
 `WeakRef` intrinsics.
 
 The host calls `describe` with a 10-second deadline and every other method
-with a 30-second deadline. Each source has a 64 MiB memory limit and a
-1 MiB script stack limit. At most 16 calls per source run at once; more
+with a 30-second deadline. Each source has a 64 MiB memory limit,
+and more than 4096 nested calls throw a `RangeError`. At most 16 calls per source run at once; more
 fail as `busy` before dispatch. When a source passes a deadline or a limit,
 the host stops the source and fails all of its pending calls as
 `source_unavailable`. The next call starts the source fresh. An embedded
