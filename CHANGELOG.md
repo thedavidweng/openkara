@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.35.1](https://github.com/thedavidweng/openkara/compare/v0.35.0...v0.35.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **phone:** keep playback from scrolling a focused lyric under the mask ([c894167](https://github.com/thedavidweng/openkara/commit/c894167a46963f72b4cf17e41d0f27c312a4a8da))
+
+
+### Performance
+
+* **itunes:** persist cloud library cache and reuse DAAP sessions ([#1016](https://github.com/thedavidweng/openkara/issues/1016)) ([9664104](https://github.com/thedavidweng/openkara/commit/966410492362db8ca09114a69b662dc3123a3928))
+
 ## [0.35.0](https://github.com/thedavidweng/openkara/compare/v0.34.3...v0.35.0) (2026-12-30)
 
 
