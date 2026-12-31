@@ -3,6 +3,8 @@ package cache
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/thedavidweng/openkara/internal/songlang"
@@ -16,6 +18,27 @@ const (
 	LanguagesFromLyrics = "lyrics"
 )
 
+const languageTagUnreadIndexSQL = `CREATE INDEX IF NOT EXISTS idx_songs_language_tag_unread ON songs(hash) WHERE language_tag_read = 0;`
+
+func (d *DB) ensureLanguageScanIndex(ctx context.Context) error {
+	if _, err := d.ExecContext(ctx, languageTagUnreadIndexSQL); err != nil {
+		return fmt.Errorf("create language scan index: %w", err)
+	}
+	return nil
+}
+
+func (d *DB) ensureLanguageScanIndexIfMissing(ctx context.Context) error {
+	var count int
+	err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_songs_language_tag_unread'`).Scan(&count)
+	if err != nil {
+		return err
+	}
+	if count == 1 {
+		return nil
+	}
+	return d.ensureLanguageScanIndex(ctx)
+}
+
 // addSongLanguages carries over the one language that songs.language could hold.
 // That column stays for older versions that share the library.
 func (d *DB) addSongLanguages(ctx context.Context) error {
@@ -26,6 +49,9 @@ func (d *DB) addSongLanguages(ctx context.Context) error {
 		if err := d.addColumn(ctx, ddl); err != nil {
 			return err
 		}
+	}
+	if err := d.ensureLanguageScanIndex(ctx); err != nil {
+		return err
 	}
 	var tables int
 	if err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='song_languages'`).Scan(&tables); err != nil || tables != 0 {
@@ -126,6 +152,105 @@ type LanguageScan struct {
 // keeps fetched_at.
 const lyricsKey = `l.fetched_at||':'||length(l.lrc)`
 
+// LanguageScanResult is the outcome of scanning one song's file tag and lyrics.
+type LanguageScanResult struct {
+	Scan   LanguageScan
+	Tag    []string
+	Lyrics []string
+}
+
+// LanguageScanToken snapshots the local mutation generation and SQLite
+// data_version before a full language scan starts.
+type LanguageScanToken struct {
+	gen         uint64
+	dataVersion int64
+}
+
+func (d *DB) dataVersion(ctx context.Context) (int64, error) {
+	var version int64
+	if err := d.QueryRowContext(ctx, `PRAGMA data_version`).Scan(&version); err != nil {
+		return 0, err
+	}
+	return version, nil
+}
+
+// MarkLanguageScanDirty marks the database as needing a language scan check.
+func (d *DB) MarkLanguageScanDirty() {
+	d.languageScanMu.Lock()
+	d.languageScanClean = false
+	d.languageScanGen++
+	d.languageScanMu.Unlock()
+}
+
+// LanguageScanClean reports whether a full language scan already completed with
+// no skipped unread files and neither this handle nor another connection has
+// written to the database since.
+func (d *DB) LanguageScanClean(ctx context.Context) (bool, error) {
+	d.languageScanMu.Lock()
+	clean := d.languageScanClean
+	savedVersion := d.languageScanDataVersion
+	d.languageScanMu.Unlock()
+	if !clean {
+		return false, nil
+	}
+	version, err := d.dataVersion(ctx)
+	if err != nil {
+		return false, err
+	}
+	if version != savedVersion {
+		d.MarkLanguageScanDirty()
+		return false, nil
+	}
+	return true, nil
+}
+
+// BeginLanguageScanCheck captures the current mutation generation and SQLite
+// data_version so MarkLanguageScanClean can verify nothing changed mid-scan.
+func (d *DB) BeginLanguageScanCheck(ctx context.Context) (LanguageScanToken, error) {
+	d.languageScanMu.Lock()
+	gen := d.languageScanGen
+	d.languageScanMu.Unlock()
+	version, err := d.dataVersion(ctx)
+	if err != nil {
+		return LanguageScanToken{}, err
+	}
+	return LanguageScanToken{gen: gen, dataVersion: version}, nil
+}
+
+// MarkLanguageScanClean records that no pending language scans remain, unless
+// this handle or another connection wrote to the database since token was taken.
+func (d *DB) MarkLanguageScanClean(ctx context.Context, token LanguageScanToken) error {
+	version, err := d.dataVersion(ctx)
+	if err != nil {
+		return err
+	}
+	d.languageScanMu.Lock()
+	defer d.languageScanMu.Unlock()
+	if d.languageScanGen != token.gen || version != token.dataVersion {
+		return nil
+	}
+	d.languageScanClean = true
+	d.languageScanDataVersion = version
+	return nil
+}
+
+// PendingLanguageScan returns the song if its file tag or current lyrics were
+// not read for languages yet.
+func (d *DB) PendingLanguageScan(ctx context.Context, hash string) (LanguageScan, bool, error) {
+	var scan LanguageScan
+	err := d.QueryRowContext(ctx, `SELECT s.hash,COALESCE(s.file_path,''),s.language_tag_read,COALESCE(l.lrc,''),`+lyricsKey+`,`+lyricsKey+` IS NOT s.language_lyrics FROM songs s LEFT JOIN lyrics l ON l.song_hash=s.hash
+		WHERE s.hash=? AND (s.language_tag_read=0 OR `+lyricsKey+` IS NOT s.language_lyrics)`, hash).Scan(
+		&scan.Hash, &scan.FilePath, &scan.TagRead, &scan.Lyrics, &scan.LyricsKey, &scan.NewLyrics,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return LanguageScan{}, false, nil
+	}
+	if err != nil {
+		return LanguageScan{}, false, err
+	}
+	return scan, true, nil
+}
+
 // PendingLanguageScans pages through the songs by hash.
 func (d *DB) PendingLanguageScans(ctx context.Context, after string, limit int) ([]LanguageScan, error) {
 	rows, err := d.QueryContext(ctx, `SELECT s.hash,COALESCE(s.file_path,''),s.language_tag_read,COALESCE(l.lrc,''),`+lyricsKey+`,`+lyricsKey+` IS NOT s.language_lyrics FROM songs s LEFT JOIN lyrics l ON l.song_hash=s.hash
@@ -145,19 +270,37 @@ func (d *DB) PendingLanguageScans(ctx context.Context, after string, limit int) 
 	return out, rows.Err()
 }
 
-// FinishLanguageScan stores what was found. It is not a change by the user, so
-// it does not mark the library as changed.
-func (d *DB) FinishLanguageScan(ctx context.Context, scan LanguageScan, tag, lyrics []string) error {
-	return d.WithTx(ctx, func(tx *sql.Tx) error {
-		if err := SetSongLanguages(ctx, tx, scan.Hash, LanguagesFromLyrics, lyrics); err != nil {
-			return err
-		}
-		if tag != nil {
-			if err := SetSongLanguages(ctx, tx, scan.Hash, LanguagesFromTag, tag); err != nil {
+// FinishLanguageScans stores a batch of language scan results in a single
+// transaction. It is not a change by the user, so it does not mark the library
+// as changed or dirty the language scan state.
+func (d *DB) FinishLanguageScans(ctx context.Context, results []LanguageScanResult) error {
+	if len(results) == 0 {
+		return nil
+	}
+	return d.withTx(ctx, func(tx *sql.Tx) error {
+		for _, res := range results {
+			if err := SetSongLanguages(ctx, tx, res.Scan.Hash, LanguagesFromLyrics, res.Lyrics); err != nil {
+				return err
+			}
+			if res.Tag != nil {
+				if err := SetSongLanguages(ctx, tx, res.Scan.Hash, LanguagesFromTag, res.Tag); err != nil {
+					return err
+				}
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE songs SET language_tag_read=?,language_lyrics=? WHERE hash=?`, res.Scan.TagRead, res.Scan.LyricsKey, res.Scan.Hash); err != nil {
 				return err
 			}
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE songs SET language_tag_read=?,language_lyrics=? WHERE hash=?`, scan.TagRead, scan.LyricsKey, scan.Hash)
-		return err
+		return nil
 	})
+}
+
+// FinishLanguageScan stores what was found. It is not a change by the user, so
+// it does not mark the library as changed.
+func (d *DB) FinishLanguageScan(ctx context.Context, scan LanguageScan, tag, lyrics []string) error {
+	return d.FinishLanguageScans(ctx, []LanguageScanResult{{
+		Scan:   scan,
+		Tag:    tag,
+		Lyrics: lyrics,
+	}})
 }

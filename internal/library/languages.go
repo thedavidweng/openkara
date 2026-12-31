@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/dhowden/tag"
+	"github.com/thedavidweng/openkara/internal/cache"
 	"github.com/thedavidweng/openkara/internal/lyrics"
 	"github.com/thedavidweng/openkara/internal/songlang"
 )
@@ -46,7 +47,7 @@ func readTagLanguages(root *Root, song string) (languages []string, opened bool)
 	defer f.Close()
 	var r io.ReadSeeker = f
 	if strings.EqualFold(filepath.Ext(path), ".zip") {
-		asset, err := inspectMediaGZip(path)
+		asset, err := inspectMediaGZipAudio(path)
 		if err != nil {
 			return nil, true
 		}
@@ -59,6 +60,61 @@ func readTagLanguages(root *Root, song string) (languages []string, opened bool)
 	return tagLanguages(md), true
 }
 
+func scanSongLanguage(root *Root, scan cache.LanguageScan) (cache.LanguageScanResult, bool) {
+	var fromTag []string
+	if !scan.TagRead {
+		if fromTag, scan.TagRead = readTagLanguages(root, scan.FilePath); fromTag == nil {
+			fromTag = []string{}
+		}
+	}
+	if !scan.TagRead && !scan.NewLyrics {
+		return cache.LanguageScanResult{Scan: scan}, false
+	}
+	var lines []string
+	if scan.Lyrics != "" {
+		lines = lyrics.PlainLines(scan.Lyrics)
+	}
+	return cache.LanguageScanResult{
+		Scan:   scan,
+		Tag:    fromTag,
+		Lyrics: songlang.FromLyrics(lines),
+	}, true
+}
+
+// ScanSongLanguage scans a single song when its lyrics or tag need language
+// detection, without scanning the full songs table.
+func (s *Service) ScanSongLanguage(ctx context.Context, hash string) (changed bool, err error) {
+	if hash == "" {
+		return false, nil
+	}
+	s.languageScan.Lock()
+	defer s.languageScan.Unlock()
+	defer func() {
+		if changed {
+			s.InvalidateSongsCache()
+		}
+	}()
+	root, db, err := s.active()
+	if err != nil {
+		return false, err
+	}
+	scan, ok, err := db.PendingLanguageScan(ctx, hash)
+	if err != nil || !ok {
+		return false, err
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	res, ok := scanSongLanguage(root, scan)
+	if !ok {
+		return false, nil
+	}
+	if err := db.FinishLanguageScan(ctx, res.Scan, res.Tag, res.Lyrics); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // ScanLanguages finds the languages of songs that are new or have new lyrics.
 // It runs in the background and reports whether the library view is out of date.
 func (s *Service) ScanLanguages(ctx context.Context) (changed bool, err error) {
@@ -69,35 +125,60 @@ func (s *Service) ScanLanguages(ctx context.Context) (changed bool, err error) {
 			s.InvalidateSongsCache()
 		}
 	}()
+	var checkedDB *cache.DB
+	var token cache.LanguageScanToken
 	after := ""
+	skippedUnread := false
 	for {
 		root, db, err := s.active()
 		if err != nil {
 			return changed, err
 		}
+		if db != checkedDB {
+			clean, err := db.LanguageScanClean(ctx)
+			if err != nil {
+				return changed, err
+			}
+			if clean {
+				return changed, nil
+			}
+			token, err = db.BeginLanguageScanCheck(ctx)
+			if err != nil {
+				return changed, err
+			}
+			checkedDB = db
+			after = ""
+			skippedUnread = false
+		}
 		scans, err := db.PendingLanguageScans(ctx, after, languageScanBatch)
-		if err != nil || len(scans) == 0 {
+		if err != nil {
 			return changed, err
 		}
+		if len(scans) == 0 {
+			if !skippedUnread {
+				if err := db.MarkLanguageScanClean(ctx, token); err != nil {
+					return changed, err
+				}
+			}
+			return changed, nil
+		}
+		results := make([]cache.LanguageScanResult, 0, len(scans))
 		for _, scan := range scans {
 			if err := ctx.Err(); err != nil {
 				return changed, err
 			}
 			after = scan.Hash
-			var fromTag []string
-			if !scan.TagRead {
-				if fromTag, scan.TagRead = readTagLanguages(root, scan.FilePath); fromTag == nil {
-					fromTag = []string{}
-				}
+			res, ok := scanSongLanguage(root, scan)
+			if !res.Scan.TagRead {
+				skippedUnread = true
 			}
-			if !scan.TagRead && !scan.NewLyrics {
+			if !ok {
 				continue
 			}
-			var lines []string
-			if scan.Lyrics != "" {
-				lines = lyrics.PlainLines(scan.Lyrics)
-			}
-			if err := db.FinishLanguageScan(ctx, scan, fromTag, songlang.FromLyrics(lines)); err != nil {
+			results = append(results, res)
+		}
+		if len(results) > 0 {
+			if err := db.FinishLanguageScans(ctx, results); err != nil {
 				return changed, err
 			}
 			changed = true

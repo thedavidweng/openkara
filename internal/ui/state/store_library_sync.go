@@ -85,6 +85,21 @@ func (s *Store) RefreshLibrary() {
 	})
 }
 
+func (s *Store) refreshScannedSongs(ctx context.Context) {
+	library := s.services().Library
+	if library == nil {
+		return
+	}
+	if songs, err := library.ListSongs(ctx); err == nil {
+		s.dispatch(func() {
+			setSlice(s.Songs, songs)
+			if songID := s.Playback.Peek().SongID; songID != nil {
+				s.setCurrentSong(*songID)
+			}
+		})
+	}
+}
+
 // ScanSongLanguages looks in the background for the languages of songs that are
 // new or have new lyrics. A call during a scan makes it run once more.
 func (s *Store) ScanSongLanguages() {
@@ -100,19 +115,35 @@ func (s *Store) ScanSongLanguages() {
 				log.Printf("openkara: find song languages: %v", err)
 			}
 			if changed {
-				if songs, err := library.ListSongs(ctx); err == nil {
-					s.dispatch(func() {
-						setSlice(s.Songs, songs)
-						if songID := s.Playback.Peek().SongID; songID != nil {
-							s.setCurrentSong(*songID)
-						}
-					})
-				}
+				s.refreshScannedSongs(ctx)
 			}
 			if s.languageScans.CompareAndSwap(seen, 0) {
 				return nil
 			}
 		}
+	})
+}
+
+// ScanSongLanguage looks in the background for the languages of one song whose
+// lyrics just changed.
+func (s *Store) ScanSongLanguage(songID string) {
+	if songID == "" {
+		s.ScanSongLanguages()
+		return
+	}
+	library := s.services().Library
+	if library == nil {
+		return
+	}
+	s.Run("Find song language", func(ctx context.Context) error {
+		changed, err := library.ScanSongLanguage(ctx, songID)
+		if err != nil {
+			log.Printf("openkara: find song language: %v", err)
+		}
+		if changed {
+			s.refreshScannedSongs(ctx)
+		}
+		return nil
 	})
 }
 

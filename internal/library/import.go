@@ -191,12 +191,7 @@ type zipAsset struct {
 	ext, stem  string
 }
 
-func inspectMediaGZip(path string) (*zipAsset, error) {
-	zr, err := zip.OpenReader(path)
-	if err != nil {
-		return nil, err
-	}
-	defer zr.Close()
+func findMediaGZipEntries(zr *zip.ReadCloser) (audio, cdg *zip.File, err error) {
 	var af, cf *zip.File
 	audioExts := map[string]bool{"mp3": true, "flac": true, "wav": true, "ogg": true, "m4a": true, "aac": true, "wma": true}
 	for _, f := range zr.File {
@@ -207,12 +202,12 @@ func inspectMediaGZip(path string) (*zipAsset, error) {
 		ext := extOf(base)
 		if ext == "cdg" {
 			if cf != nil {
-				return nil, errors.New("zip contains multiple CDG files")
+				return nil, nil, errors.New("zip contains multiple CDG files")
 			}
 			cf = f
 		} else if audioExts[ext] {
 			if af != nil {
-				return nil, errors.New("zip contains multiple audio files")
+				return nil, nil, errors.New("zip contains multiple audio files")
 			}
 			af = f
 		} else {
@@ -220,30 +215,61 @@ func inspectMediaGZip(path string) (*zipAsset, error) {
 		}
 	}
 	if af == nil || cf == nil {
-		return nil, errors.New("zip does not contain exactly one audio file and one CDG")
+		return nil, nil, errors.New("zip does not contain exactly one audio file and one CDG")
 	}
 	astem := strings.ToLower(strings.TrimSuffix(filepath.Base(af.Name), filepath.Ext(af.Name)))
 	cstem := strings.ToLower(strings.TrimSuffix(filepath.Base(cf.Name), filepath.Ext(cf.Name)))
 	if astem != cstem {
-		return nil, errors.New("audio and CDG stems do not match")
+		return nil, nil, errors.New("audio and CDG stems do not match")
 	}
-	read := func(f *zip.File) ([]byte, error) {
-		r, e := f.Open()
-		if e != nil {
-			return nil, e
-		}
-		defer r.Close()
-		return io.ReadAll(r)
+	return af, cf, nil
+}
+
+func readZipFile(f *zip.File) ([]byte, error) {
+	r, err := f.Open()
+	if err != nil {
+		return nil, err
 	}
-	a, e := read(af)
-	if e != nil {
-		return nil, e
+	defer r.Close()
+	return io.ReadAll(r)
+}
+
+func inspectMediaGZip(path string) (*zipAsset, error) {
+	zr, err := zip.OpenReader(path)
+	if err != nil {
+		return nil, err
 	}
-	c, e := read(cf)
-	if e != nil {
-		return nil, e
+	defer zr.Close()
+	af, cf, err := findMediaGZipEntries(zr)
+	if err != nil {
+		return nil, err
+	}
+	a, err := readZipFile(af)
+	if err != nil {
+		return nil, err
+	}
+	c, err := readZipFile(cf)
+	if err != nil {
+		return nil, err
 	}
 	return &zipAsset{audio: a, cdg: c, ext: extOf(af.Name), stem: strings.TrimSuffix(filepath.Base(af.Name), filepath.Ext(af.Name))}, nil
+}
+
+func inspectMediaGZipAudio(path string) (*zipAsset, error) {
+	zr, err := zip.OpenReader(path)
+	if err != nil {
+		return nil, err
+	}
+	defer zr.Close()
+	af, _, err := findMediaGZipEntries(zr)
+	if err != nil {
+		return nil, err
+	}
+	a, err := readZipFile(af)
+	if err != nil {
+		return nil, err
+	}
+	return &zipAsset{audio: a, ext: extOf(af.Name), stem: strings.TrimSuffix(filepath.Base(af.Name), filepath.Ext(af.Name))}, nil
 }
 
 func commandFailure(path string, err error) model.ImportFailure {

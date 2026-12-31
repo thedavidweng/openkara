@@ -104,6 +104,7 @@ func (d *DB) BatchImportSongs(ctx context.Context, items []ImportBatchItem) []er
 	if len(items) == 0 {
 		return nil
 	}
+	defer d.MarkLanguageScanDirty()
 	if tx, err := d.BeginTx(ctx, nil); err == nil {
 		errs := persistImportItems(ctx, tx, items, true)
 		if err := tx.Commit(); err == nil {

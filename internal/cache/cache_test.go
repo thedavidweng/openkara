@@ -917,3 +917,200 @@ func TestOpenWaitsForALockedDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestLanguageScanIndexCreatedAndIdempotent(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "openkara.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hasIndex := func(d *DB) bool {
+		t.Helper()
+		var n int
+		if err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_songs_language_tag_unread'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n == 1
+	}
+	if !hasIndex(db) {
+		_ = db.Close()
+		t.Fatal("idx_songs_language_tag_unread missing on fresh Open")
+	}
+	if _, err := db.ExecContext(ctx, `DROP INDEX idx_songs_language_tag_unread`); err != nil {
+		_ = db.Close()
+		t.Fatal(err)
+	}
+	if hasIndex(db) {
+		_ = db.Close()
+		t.Fatal("failed to drop idx_songs_language_tag_unread")
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if !hasIndex(db) {
+		t.Fatal("idx_songs_language_tag_unread not recreated on schema-v11 reopen")
+	}
+}
+
+func TestFinishLanguageScansBatchedAndPendingLanguageScan(t *testing.T) {
+	ctx := context.Background()
+	db := openTest(t)
+	for _, h := range []string{"s1", "s2", "s3"} {
+		if err := db.UpsertSong(ctx, song(h, h)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.UpsertLyrics(ctx, LyricsCacheEntry{SongHash: "s1", LRC: "[00:01.00]hello", Source: "manual", FetchedAt: 10}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := db.PendingLanguageScan(ctx, "missing"); err != nil || ok {
+		t.Fatalf("missing PendingLanguageScan = ok:%v err:%v, want false, nil", ok, err)
+	}
+	scan1, ok, err := db.PendingLanguageScan(ctx, "s1")
+	if err != nil || !ok || scan1.Hash != "s1" || !scan1.NewLyrics || scan1.TagRead {
+		t.Fatalf("PendingLanguageScan(s1) = %+v ok=%v err=%v", scan1, ok, err)
+	}
+	scan2, ok, err := db.PendingLanguageScan(ctx, "s2")
+	if err != nil || !ok || scan2.Hash != "s2" || scan2.NewLyrics || scan2.TagRead {
+		t.Fatalf("PendingLanguageScan(s2) = %+v ok=%v err=%v", scan2, ok, err)
+	}
+	scan1.TagRead = true
+	scan2.TagRead = true
+	if err := db.FinishLanguageScans(ctx, []LanguageScanResult{
+		{Scan: scan1, Tag: []string{"ja"}, Lyrics: []string{"en"}},
+		{Scan: scan2, Tag: []string{"ko"}, Lyrics: nil},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := db.PendingLanguageScan(ctx, "s1"); err != nil || ok {
+		t.Fatalf("s1 still pending after FinishLanguageScans: ok=%v err=%v", ok, err)
+	}
+	if _, ok, err := db.PendingLanguageScan(ctx, "s2"); err != nil || ok {
+		t.Fatalf("s2 still pending after FinishLanguageScans: ok=%v err=%v", ok, err)
+	}
+	g1, err := db.GetSong(ctx, "s1")
+	if err != nil || !slices.Equal(g1.Languages, []string{"ja", "en"}) {
+		t.Fatalf("s1 languages = %v err=%v, want [ja en]", g1.Languages, err)
+	}
+	g2, err := db.GetSong(ctx, "s2")
+	if err != nil || !slices.Equal(g2.Languages, []string{"ko"}) {
+		t.Fatalf("s2 languages = %v err=%v, want [ko]", g2.Languages, err)
+	}
+	// Single-item wrapper FinishLanguageScan remains compatible.
+	scan3, ok, err := db.PendingLanguageScan(ctx, "s3")
+	if err != nil || !ok {
+		t.Fatalf("PendingLanguageScan(s3) = ok:%v err:%v", ok, err)
+	}
+	scan3.TagRead = true
+	if err := db.FinishLanguageScan(ctx, scan3, []string{"zh"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	g3, err := db.GetSong(ctx, "s3")
+	if err != nil || !slices.Equal(g3.Languages, []string{"zh"}) {
+		t.Fatalf("s3 languages = %v err=%v, want [zh]", g3.Languages, err)
+	}
+}
+
+func TestLanguageScanDirtyTrackingAndExternalDataVersion(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "openkara.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	assertClean := func(want bool, msg string) {
+		t.Helper()
+		got, err := db.LanguageScanClean(ctx)
+		if err != nil {
+			t.Fatalf("%s: LanguageScanClean err = %v", msg, err)
+		}
+		if got != want {
+			t.Fatalf("%s: LanguageScanClean = %v, want %v", msg, got, want)
+		}
+	}
+	markClean := func() {
+		t.Helper()
+		tok, err := db.BeginLanguageScanCheck(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.MarkLanguageScanClean(ctx, tok); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	assertClean(false, "initial state")
+	markClean()
+	assertClean(true, "after MarkLanguageScanClean")
+
+	// FinishLanguageScans must not dirty the scan state.
+	if err := db.FinishLanguageScans(ctx, []LanguageScanResult{{
+		Scan: LanguageScan{Hash: "nonexistent", TagRead: true},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	assertClean(true, "after FinishLanguageScans")
+
+	// Mutations via UpsertSong, UpsertLyrics, BatchImportSongs, BatchUpsertLyrics, WithTx dirty the state.
+	if err := db.UpsertSong(ctx, song("a", "A")); err != nil {
+		t.Fatal(err)
+	}
+	assertClean(false, "after UpsertSong")
+
+	markClean()
+	if err := db.UpsertLyrics(ctx, LyricsCacheEntry{SongHash: "a", LRC: "[00:01.00]x", Source: "manual", FetchedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	assertClean(false, "after UpsertLyrics")
+
+	markClean()
+	if errs := db.BatchImportSongs(ctx, []ImportBatchItem{{Song: song("b", "B")}}); len(errs) != 1 || errs[0] != nil {
+		t.Fatalf("BatchImportSongs errs = %v", errs)
+	}
+	assertClean(false, "after BatchImportSongs")
+
+	markClean()
+	if err := db.BatchUpsertLyrics(ctx, []LyricsCacheEntry{{SongHash: "b", LRC: "[00:01.00]y", Source: "manual", FetchedAt: 2}}); err != nil {
+		t.Fatal(err)
+	}
+	assertClean(false, "after BatchUpsertLyrics")
+
+	// Concurrent mutation between BeginLanguageScanCheck and MarkLanguageScanClean prevents marking clean.
+	tok, err := db.BeginLanguageScanCheck(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpsertSong(ctx, song("c", "C")); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.MarkLanguageScanClean(ctx, tok); err != nil {
+		t.Fatal(err)
+	}
+	assertClean(false, "after concurrent mutation during scan")
+
+	// External connection write changes PRAGMA data_version and invalidates clean state.
+	markClean()
+	assertClean(true, "before external write")
+	ext, err := sql.Open("sqlite", SQLiteDSN(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ext.SetMaxOpenConns(1)
+	_, extErr := ext.ExecContext(ctx, `INSERT INTO songs(hash,file_path,imported_at) VALUES('ext','media/ext.mp3',1)`)
+	closeErr := ext.Close()
+	if extErr != nil {
+		t.Fatal(extErr)
+	}
+	if closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	assertClean(false, "after external connection write")
+}
