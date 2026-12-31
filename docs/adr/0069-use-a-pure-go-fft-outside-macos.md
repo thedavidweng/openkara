@@ -59,8 +59,8 @@ tables to compare total times.
 - The forward transform with the Go FFT is less than 2.5% of the inference time
   on a CPU. A faster FFT cannot give a visible improvement there.
 - The pipeline runs the inverse transform at the same time as the next
-  inference. `inference_wait_ms` was 0 in each run, so the inverse transform did
-  not delay inference.
+  inference. In each run, composition waited for inference during almost the full
+  inference time, and inference did not wait for an output buffer.
 - The forward transform runs in series with inference. Its share increases on a
   fast GPU. We did not measure a Windows GPU. Measure one before you change this
   decision.

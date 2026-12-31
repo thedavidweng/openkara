@@ -107,6 +107,9 @@ func TestGPUGateValidatesEverySongWithoutAnIdentity(t *testing.T) {
 			t.Fatalf("GPU was not compared again: %v", err)
 		}
 	}
+	if saved, _ := filepath.Glob(filepath.Join(filepath.Dir(g.path), ".webgpu-validation", "*")); len(saved) != 0 {
+		t.Fatalf("a result was saved without an identity: %v", saved)
+	}
 }
 
 func TestGPUGateSavesNothingWhenAnUpdateReplacesTheModel(t *testing.T) {

@@ -12,12 +12,14 @@ gives small output values, so a broken GPU can pass.
 
 ## Decision
 
-Keep ADR 0046 and its limit of 0.001. Compare the window with the most energy in
-the song. Do not accept a GPU on silence.
+Keep ADR 0046 and its limit of 0.001. Divide the song into windows that do not
+overlap, and compare the one with the most energy. Do not accept a GPU on
+silence.
 
 Save a result only when it describes the GPU. Save nothing when the adapter is
-unknown, the audio is silent, the user cancels, or an update replaces the model
-during the check.
+unknown, the audio is silent, the user cancels before both inferences end, or an
+update replaces the model while the sessions open. A later update has no
+effect, because the result stays with the digest of the model that was checked.
 
 ## Measurements
 
