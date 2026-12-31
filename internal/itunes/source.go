@@ -129,6 +129,7 @@ type Source struct {
 	daapPlLoaded        time.Time
 	daapTracksForceNext bool
 	daapPlForceNext     bool
+	refreshGen          uint64
 	flights             map[string]*itunesFlight
 	artworkMiss         map[string]bool
 	cloud               *cloudSession
@@ -362,31 +363,48 @@ type itunesFlight struct {
 	err  error
 }
 
-func (s *Source) singleflight(key string, fn func() (any, error)) (any, error) {
+func (s *Source) singleflight(ctx context.Context, key string, fn func(context.Context) (any, error)) (any, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	if s.flights == nil {
 		s.flights = map[string]*itunesFlight{}
 	}
 	if f, ok := s.flights[key]; ok {
 		s.mu.Unlock()
-		<-f.done
-		return f.val, f.err
+		select {
+		case <-f.done:
+			return f.val, f.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
 	f := &itunesFlight{done: make(chan struct{})}
 	s.flights[key] = f
 	s.mu.Unlock()
 
-	f.val, f.err = fn()
+	go func() {
+		flightCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
+		defer cancel()
+		f.val, f.err = fn(flightCtx)
+		s.mu.Lock()
+		delete(s.flights, key)
+		s.mu.Unlock()
+		close(f.done)
+	}()
 
-	s.mu.Lock()
-	delete(s.flights, key)
-	s.mu.Unlock()
-	close(f.done)
-	return f.val, f.err
+	select {
+	case <-f.done:
+		return f.val, f.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 func (s *Source) Refresh(_ context.Context) error {
 	s.mu.Lock()
+	s.refreshGen++
 	s.local = nil
 	s.localLoaded = time.Time{}
 	s.daapLoaded = time.Time{}
@@ -419,6 +437,7 @@ func (s *Source) ensureNativeCloudTracks(ctx context.Context) []NativeCloudTrack
 		return nil
 	}
 	force := s.daapTracksForceNext
+	gen := s.refreshGen
 	if !force && !s.daapLoaded.IsZero() && time.Since(s.daapLoaded) < daapCacheTTL {
 		out := s.daapTracks
 		s.mu.Unlock()
@@ -426,17 +445,17 @@ func (s *Source) ensureNativeCloudTracks(ctx context.Context) []NativeCloudTrack
 	}
 	s.mu.Unlock()
 
-	val, err := s.singleflight("daap-tracks", func() (any, error) {
+	val, err := s.singleflight(ctx, fmt.Sprintf("daap-tracks:%d", gen), func(flightCtx context.Context) (any, error) {
 		s.mu.Lock()
 		force := s.daapTracksForceNext
-		if !force && !s.daapLoaded.IsZero() && time.Since(s.daapLoaded) < daapCacheTTL {
+		if s.refreshGen == gen && !force && !s.daapLoaded.IsZero() && time.Since(s.daapLoaded) < daapCacheTTL {
 			out := s.daapTracks
 			s.mu.Unlock()
 			return out, nil
 		}
 		s.mu.Unlock()
 
-		tracks, err := provider(ctx, force)
+		tracks, err := provider(flightCtx, force)
 		if err != nil {
 			return nil, err
 		}
@@ -455,12 +474,14 @@ func (s *Source) ensureNativeCloudTracks(ctx context.Context) []NativeCloudTrack
 			}
 		}
 		s.mu.Lock()
-		s.daapTracks = tracks
-		s.daapIndex = idx
-		s.daapByFullMeta = byFull
-		s.daapByTitleArt = byTA
-		s.daapLoaded = time.Now()
-		s.daapTracksForceNext = false
+		if s.refreshGen == gen {
+			s.daapTracks = tracks
+			s.daapIndex = idx
+			s.daapByFullMeta = byFull
+			s.daapByTitleArt = byTA
+			s.daapLoaded = time.Now()
+			s.daapTracksForceNext = false
+		}
 		s.mu.Unlock()
 		return tracks, nil
 	})
@@ -480,6 +501,7 @@ func (s *Source) ensureNativeCloudPlaylists(ctx context.Context) []resolvedDAAPP
 		return nil
 	}
 	force := s.daapPlForceNext
+	gen := s.refreshGen
 	if !force && !s.daapPlLoaded.IsZero() && time.Since(s.daapPlLoaded) < daapCacheTTL {
 		out := s.daapPlaylists
 		s.mu.Unlock()
@@ -487,23 +509,33 @@ func (s *Source) ensureNativeCloudPlaylists(ctx context.Context) []resolvedDAAPP
 	}
 	s.mu.Unlock()
 
-	val, err := s.singleflight("daap-playlists", func() (any, error) {
+	val, err := s.singleflight(ctx, fmt.Sprintf("daap-playlists:%d", gen), func(flightCtx context.Context) (any, error) {
 		s.mu.Lock()
 		force := s.daapPlForceNext
-		if !force && !s.daapPlLoaded.IsZero() && time.Since(s.daapPlLoaded) < daapCacheTTL {
+		if s.refreshGen == gen && !force && !s.daapPlLoaded.IsZero() && time.Since(s.daapPlLoaded) < daapCacheTTL {
 			out := s.daapPlaylists
 			s.mu.Unlock()
 			return out, nil
 		}
 		s.mu.Unlock()
 
-		tracks := s.ensureNativeCloudTracks(ctx)
+		tracks := s.ensureNativeCloudTracks(flightCtx)
 		if len(tracks) == 0 {
 			return []resolvedDAAPPlaylist(nil), nil
 		}
-		pls, err := plProvider(ctx, force)
-		if err != nil || len(pls) == 0 {
+		pls, err := plProvider(flightCtx, force)
+		if err != nil {
 			return []resolvedDAAPPlaylist(nil), err
+		}
+		if len(pls) == 0 {
+			s.mu.Lock()
+			if s.refreshGen == gen {
+				s.daapPlaylists = nil
+				s.daapPlForceNext = false
+				s.daapPlLoaded = time.Now()
+			}
+			s.mu.Unlock()
+			return []resolvedDAAPPlaylist(nil), nil
 		}
 
 		s.mu.Lock()
@@ -524,7 +556,7 @@ func (s *Source) ensureNativeCloudPlaylists(ctx context.Context) []resolvedDAAPP
 				defer wg.Done()
 				sem <- struct{}{}
 				defer func() { <-sem }()
-				ids, err := itemsProvider(ctx, p.AccountID, p.ContainerID)
+				ids, err := itemsProvider(flightCtx, p.AccountID, p.ContainerID)
 				if err != nil {
 					failed[pos] = true
 					if prev, ok := prevByID[daapPlaylistID(p.AccountID, p.ContainerID)]; ok {
@@ -559,10 +591,12 @@ func (s *Source) ensureNativeCloudPlaylists(ctx context.Context) []resolvedDAAPP
 			}
 		}
 		s.mu.Lock()
-		s.daapPlaylists = out
-		s.daapPlForceNext = false
-		if !anyFailed {
-			s.daapPlLoaded = time.Now()
+		if s.refreshGen == gen {
+			s.daapPlaylists = out
+			s.daapPlForceNext = false
+			if !anyFailed {
+				s.daapPlLoaded = time.Now()
+			}
 		}
 		s.mu.Unlock()
 		return out, nil
@@ -754,6 +788,7 @@ func (s *Source) SignOut(_ context.Context) error {
 
 func (s *Source) ensureLocalLibrary(ctx context.Context) (*LocalLibrary, error) {
 	s.mu.Lock()
+	gen := s.refreshGen
 	if s.local != nil && time.Since(s.localLoaded) < localCacheTTL {
 		lib := s.local
 		s.mu.Unlock()
@@ -761,9 +796,9 @@ func (s *Source) ensureLocalLibrary(ctx context.Context) (*LocalLibrary, error) 
 	}
 	s.mu.Unlock()
 
-	val, err := s.singleflight("local-lib", func() (any, error) {
+	val, err := s.singleflight(ctx, fmt.Sprintf("local-lib:%d", gen), func(flightCtx context.Context) (any, error) {
 		s.mu.Lock()
-		if s.local != nil && time.Since(s.localLoaded) < localCacheTTL {
+		if s.refreshGen == gen && s.local != nil && time.Since(s.localLoaded) < localCacheTTL {
 			lib := s.local
 			s.mu.Unlock()
 			return lib, nil
@@ -777,7 +812,7 @@ func (s *Source) ensureLocalLibrary(ctx context.Context) (*LocalLibrary, error) 
 				customPath = *c.ITunesLibraryPath
 			}
 		}
-		lib, err := loadLocalLibrary(ctx, customPath)
+		lib, err := loadLocalLibrary(flightCtx, customPath)
 		if err != nil {
 			return nil, err
 		}
@@ -803,12 +838,14 @@ func (s *Source) ensureLocalLibrary(ctx context.Context) (*LocalLibrary, error) 
 			cloudIdx[tr.ID] = tr
 		}
 		s.mu.Lock()
-		s.local = lib
-		s.localIndex = idx
-		s.localCloudIndex = cloudIdx
-		s.localByFullMeta = byFull
-		s.localByTitleArt = byTA
-		s.localLoaded = time.Now()
+		if s.refreshGen == gen {
+			s.local = lib
+			s.localIndex = idx
+			s.localCloudIndex = cloudIdx
+			s.localByFullMeta = byFull
+			s.localByTitleArt = byTA
+			s.localLoaded = time.Now()
+		}
 		s.mu.Unlock()
 		return lib, nil
 	})

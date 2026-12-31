@@ -131,6 +131,10 @@ func (p *Provider) ensureCloudCacheLoaded(accountID string) cloudLibraryCacheEnt
 	return cur
 }
 
+func (p *Provider) accountGenLocked(accountID string) uint64 {
+	return p.cloudGen[accountID]
+}
+
 func (p *Provider) scheduleCloudCacheSaveLocked(accountID string) {
 	if p.closed || p.cacheDir == "" || accountID == "" {
 		return
@@ -146,17 +150,28 @@ func (p *Provider) scheduleCloudCacheSaveLocked(accountID string) {
 		t.Reset(cloudCacheSaveDebounce)
 		return
 	}
+	gen := p.accountGenLocked(accountID)
 	p.cloudSaveTimers[accountID] = time.AfterFunc(cloudCacheSaveDebounce, func() {
-		p.writeCloudCache(accountID)
+		p.writeCloudCache(accountID, gen)
 	})
 }
 
-func (p *Provider) writeCloudCache(accountID string) {
+func (p *Provider) writeCloudCache(accountID string, expectedGen uint64) {
 	path := p.cloudCacheFilePath(accountID)
 	if path == "" {
 		return
 	}
+	p.cloudSaveWG.Add(1)
+	defer p.cloudSaveWG.Done()
+
+	p.cloudSaveMu.Lock()
+	defer p.cloudSaveMu.Unlock()
+
 	p.mu.Lock()
+	if p.accountGenLocked(accountID) != expectedGen {
+		p.mu.Unlock()
+		return
+	}
 	entry, ok := p.cloudCache[accountID]
 	delete(p.cloudDirty, accountID)
 	if t, exists := p.cloudSaveTimers[accountID]; exists {
@@ -216,6 +231,13 @@ func (p *Provider) writeCloudCache(accountID string) {
 		_ = os.Remove(tmpPath)
 		return
 	}
+	p.mu.Lock()
+	stale := p.accountGenLocked(accountID) != expectedGen
+	p.mu.Unlock()
+	if stale {
+		_ = os.Remove(tmpPath)
+		return
+	}
 	if err := os.Rename(tmpPath, path); err != nil {
 		_ = os.Remove(tmpPath)
 	}
@@ -223,22 +245,34 @@ func (p *Provider) writeCloudCache(accountID string) {
 
 func (p *Provider) flushCloudCaches() {
 	p.mu.Lock()
-	var dirty []string
+	type dirtyAccount struct {
+		id  string
+		gen uint64
+	}
+	var dirty []dirtyAccount
 	for id := range p.cloudDirty {
-		dirty = append(dirty, id)
+		dirty = append(dirty, dirtyAccount{id: id, gen: p.accountGenLocked(id)})
 	}
 	for id, t := range p.cloudSaveTimers {
 		t.Stop()
 		delete(p.cloudSaveTimers, id)
 	}
 	p.mu.Unlock()
-	for _, id := range dirty {
-		p.writeCloudCache(id)
+	for _, item := range dirty {
+		p.writeCloudCache(item.id, item.gen)
 	}
+	p.cloudSaveWG.Wait()
 }
 
 func (p *Provider) clearCloudCache(accountID string) {
+	p.cloudSaveMu.Lock()
+	defer p.cloudSaveMu.Unlock()
+
 	p.mu.Lock()
+	if p.cloudGen == nil {
+		p.cloudGen = map[string]uint64{}
+	}
+	p.cloudGen[accountID]++
 	delete(p.cloudCache, accountID)
 	delete(p.cloudDirty, accountID)
 	delete(p.daapSessions, accountID)
@@ -252,27 +286,43 @@ func (p *Provider) clearCloudCache(accountID string) {
 	}
 }
 
-func (p *Provider) singleflight(key string, fn func() (any, error)) (any, error) {
+func (p *Provider) singleflight(ctx context.Context, key string, fn func(context.Context) (any, error)) (any, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	p.mu.Lock()
 	if p.flights == nil {
 		p.flights = map[string]*inFlightCall{}
 	}
 	if call, ok := p.flights[key]; ok {
 		p.mu.Unlock()
-		<-call.done
-		return call.val, call.err
+		select {
+		case <-call.done:
+			return call.val, call.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
 	call := &inFlightCall{done: make(chan struct{})}
 	p.flights[key] = call
 	p.mu.Unlock()
 
-	call.val, call.err = fn()
+	go func() {
+		flightCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
+		defer cancel()
+		call.val, call.err = fn(flightCtx)
+		p.mu.Lock()
+		delete(p.flights, key)
+		p.mu.Unlock()
+		close(call.done)
+	}()
 
-	p.mu.Lock()
-	delete(p.flights, key)
-	p.mu.Unlock()
-	close(call.done)
-	return call.val, call.err
+	select {
+	case <-call.done:
+		return call.val, call.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 func isCloudLibraryUnavailableErr(err error) bool {
@@ -368,23 +418,28 @@ func (p *Provider) triggerBackgroundTracksRefresh(accountID string) {
 
 func (p *Provider) fetchCloudLibraryTracks(ctx context.Context, cli *amcore.Client, info amcore.AccountInfo, forceRefresh bool) ([]CloudTrack, error) {
 	cacheKey := info.ID
-	val, err := p.singleflight("tracks:"+cacheKey, func() (any, error) {
+	p.mu.Lock()
+	gen := p.accountGenLocked(cacheKey)
+	p.mu.Unlock()
+	val, err := p.singleflight(ctx, fmt.Sprintf("tracks:%s:%d", cacheKey, gen), func(flightCtx context.Context) (any, error) {
 		cl, err := cli.CloudLibrary()
 		if err != nil {
 			return nil, err
 		}
-		items, rev, err := cl.ListTracks(ctx)
+		items, rev, err := cl.ListTracks(flightCtx)
 		if err != nil {
 			if isCloudLibraryUnavailableErr(err) {
 				p.mu.Lock()
-				if p.cloudCache == nil {
-					p.cloudCache = map[string]cloudLibraryCacheEntry{}
+				if p.accountGenLocked(cacheKey) == gen {
+					if p.cloudCache == nil {
+						p.cloudCache = map[string]cloudLibraryCacheEntry{}
+					}
+					entry := p.cloudCache[cacheKey]
+					entry.diskLoaded = true
+					entry.unavailableUntil = time.Now().Add(cloudUnavailableTTL)
+					p.cloudCache[cacheKey] = entry
+					p.scheduleCloudCacheSaveLocked(cacheKey)
 				}
-				entry := p.cloudCache[cacheKey]
-				entry.diskLoaded = true
-				entry.unavailableUntil = time.Now().Add(cloudUnavailableTTL)
-				p.cloudCache[cacheKey] = entry
-				p.scheduleCloudCacheSaveLocked(cacheKey)
 				p.mu.Unlock()
 			}
 			return nil, err
@@ -415,26 +470,28 @@ func (p *Provider) fetchCloudLibraryTracks(ctx context.Context, cli *amcore.Clie
 		}
 
 		p.mu.Lock()
-		if p.cloudCache == nil {
-			p.cloudCache = map[string]cloudLibraryCacheEntry{}
-		}
-		entry := p.cloudCache[cacheKey]
-		entry.diskLoaded = true
-		entry.tracks = tracks
-		entry.loaded = time.Now()
-		entry.unavailableUntil = time.Time{}
-		if forceRefresh {
-			entry.plTrackIDs = nil
-			entry.plLoaded = time.Time{}
-		}
-		p.cloudCache[cacheKey] = entry
-		if rev != 0 {
-			if sess, ok := p.daapSessions[cacheKey]; ok && rev > sess.revision {
-				sess.revision = rev
-				p.daapSessions[cacheKey] = sess
+		if p.accountGenLocked(cacheKey) == gen {
+			if p.cloudCache == nil {
+				p.cloudCache = map[string]cloudLibraryCacheEntry{}
 			}
+			entry := p.cloudCache[cacheKey]
+			entry.diskLoaded = true
+			entry.tracks = tracks
+			entry.loaded = time.Now()
+			entry.unavailableUntil = time.Time{}
+			if forceRefresh {
+				entry.plTrackIDs = nil
+				entry.plLoaded = time.Time{}
+			}
+			p.cloudCache[cacheKey] = entry
+			if rev != 0 {
+				if sess, ok := p.daapSessions[cacheKey]; ok && rev > sess.revision {
+					sess.revision = rev
+					p.daapSessions[cacheKey] = sess
+				}
+			}
+			p.scheduleCloudCacheSaveLocked(cacheKey)
 		}
-		p.scheduleCloudCacheSaveLocked(cacheKey)
 		p.mu.Unlock()
 		return tracks, nil
 	})
@@ -506,7 +563,7 @@ func (p *Provider) ensureDAAPSession(ctx context.Context, cli *amcore.Client, ac
 			return sess, nil
 		}
 	}
-	val, err := p.singleflight("daap-session:"+accountID, func() (any, error) {
+	val, err := p.singleflight(ctx, "daap-session:"+accountID, func(flightCtx context.Context) (any, error) {
 		cl, err := cli.CloudLibrary()
 		if err != nil {
 			return nil, err
@@ -515,10 +572,10 @@ func (p *Provider) ensureDAAPSession(ctx context.Context, cli *amcore.Client, ac
 		if store == nil {
 			return nil, errors.New("apple: store client unavailable")
 		}
-		if _, err := store.EnsureSAP(ctx); err != nil {
+		if _, err := store.EnsureSAP(flightCtx); err != nil {
 			return nil, err
 		}
-		info, err := cl.DAAPSession(ctx)
+		info, err := cl.DAAPSession(flightCtx)
 		if err != nil {
 			return nil, err
 		}
@@ -688,24 +745,27 @@ func (p *Provider) triggerBackgroundPlaylistsRefresh(accountID string) {
 }
 
 func (p *Provider) fetchCloudLibraryPlaylists(ctx context.Context, cacheKey string, forceRefresh bool) ([]CloudPlaylist, error) {
+	p.mu.Lock()
 	if forceRefresh {
-		p.mu.Lock()
 		delete(p.daapSessions, cacheKey)
-		p.mu.Unlock()
 	}
-	val, err := p.singleflight("playlists:"+cacheKey, func() (any, error) {
-		fields, accID, accName, err := p.daapPost(ctx, cacheKey, "databases/1/containers", "meta=all")
+	gen := p.accountGenLocked(cacheKey)
+	p.mu.Unlock()
+	val, err := p.singleflight(ctx, fmt.Sprintf("playlists:%s:%d", cacheKey, gen), func(flightCtx context.Context) (any, error) {
+		fields, accID, accName, err := p.daapPost(flightCtx, cacheKey, "databases/1/containers", "meta=all")
 		if err != nil {
 			if isCloudLibraryUnavailableErr(err) {
 				p.mu.Lock()
-				if p.cloudCache == nil {
-					p.cloudCache = map[string]cloudLibraryCacheEntry{}
+				if p.accountGenLocked(cacheKey) == gen {
+					if p.cloudCache == nil {
+						p.cloudCache = map[string]cloudLibraryCacheEntry{}
+					}
+					entry := p.cloudCache[cacheKey]
+					entry.diskLoaded = true
+					entry.unavailableUntil = time.Now().Add(cloudUnavailableTTL)
+					p.cloudCache[cacheKey] = entry
+					p.scheduleCloudCacheSaveLocked(cacheKey)
 				}
-				entry := p.cloudCache[cacheKey]
-				entry.diskLoaded = true
-				entry.unavailableUntil = time.Now().Add(cloudUnavailableTTL)
-				p.cloudCache[cacheKey] = entry
-				p.scheduleCloudCacheSaveLocked(cacheKey)
 				p.mu.Unlock()
 			}
 			return nil, err
@@ -748,17 +808,19 @@ func (p *Provider) fetchCloudLibraryPlaylists(ctx context.Context, cacheKey stri
 		}
 
 		p.mu.Lock()
-		if p.cloudCache == nil {
-			p.cloudCache = map[string]cloudLibraryCacheEntry{}
+		if p.accountGenLocked(cacheKey) == gen {
+			if p.cloudCache == nil {
+				p.cloudCache = map[string]cloudLibraryCacheEntry{}
+			}
+			entry := p.cloudCache[cacheKey]
+			entry.diskLoaded = true
+			entry.playlists = playlists
+			entry.plLoaded = time.Now()
+			entry.plTrackIDs = nil
+			entry.unavailableUntil = time.Time{}
+			p.cloudCache[cacheKey] = entry
+			p.scheduleCloudCacheSaveLocked(cacheKey)
 		}
-		entry := p.cloudCache[cacheKey]
-		entry.diskLoaded = true
-		entry.playlists = playlists
-		entry.plLoaded = time.Now()
-		entry.plTrackIDs = nil
-		entry.unavailableUntil = time.Time{}
-		p.cloudCache[cacheKey] = entry
-		p.scheduleCloudCacheSaveLocked(cacheKey)
 		p.mu.Unlock()
 		return playlists, nil
 	})
@@ -792,10 +854,13 @@ func (p *Provider) CloudPlaylistTrackIDs(ctx context.Context, accountID string, 
 	}
 	p.mu.Unlock()
 
-	key := fmt.Sprintf("plitems:%s:%d", accountID, containerID)
-	val, err := p.singleflight(key, func() (any, error) {
+	p.mu.Lock()
+	gen := p.accountGenLocked(accountID)
+	p.mu.Unlock()
+	key := fmt.Sprintf("plitems:%s:%d:%d", accountID, containerID, gen)
+	val, err := p.singleflight(ctx, key, func(flightCtx context.Context) (any, error) {
 		path := fmt.Sprintf("databases/1/containers/%d/items", containerID)
-		fields, accID, _, err := p.daapPost(ctx, accountID, path, "type=music&meta=dmap.itemid,dmap.containeritemid")
+		fields, accID, _, err := p.daapPost(flightCtx, accountID, path, "type=music&meta=dmap.itemid,dmap.containeritemid")
 		if err != nil {
 			return nil, err
 		}
@@ -816,17 +881,19 @@ func (p *Provider) CloudPlaylistTrackIDs(ctx context.Context, accountID string, 
 		}
 
 		p.mu.Lock()
-		if p.cloudCache == nil {
-			p.cloudCache = map[string]cloudLibraryCacheEntry{}
+		if p.accountGenLocked(accountID) == gen && p.accountGenLocked(accID) == gen {
+			if p.cloudCache == nil {
+				p.cloudCache = map[string]cloudLibraryCacheEntry{}
+			}
+			entry := p.cloudCache[accID]
+			entry.diskLoaded = true
+			if entry.plTrackIDs == nil {
+				entry.plTrackIDs = map[uint32][]uint32{}
+			}
+			entry.plTrackIDs[containerID] = ids
+			p.cloudCache[accID] = entry
+			p.scheduleCloudCacheSaveLocked(accID)
 		}
-		entry := p.cloudCache[accID]
-		entry.diskLoaded = true
-		if entry.plTrackIDs == nil {
-			entry.plTrackIDs = map[uint32][]uint32{}
-		}
-		entry.plTrackIDs[containerID] = ids
-		p.cloudCache[accID] = entry
-		p.scheduleCloudCacheSaveLocked(accID)
 		p.mu.Unlock()
 		return ids, nil
 	})

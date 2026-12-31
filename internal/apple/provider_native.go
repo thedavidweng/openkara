@@ -39,8 +39,11 @@ type Provider struct {
 	mu              sync.Mutex
 	closed          bool
 	cloudCache      map[string]cloudLibraryCacheEntry
+	cloudGen        map[string]uint64
 	cloudSaveTimers map[string]*time.Timer
 	cloudDirty      map[string]bool
+	cloudSaveMu     sync.Mutex
+	cloudSaveWG     sync.WaitGroup
 	daapSessions    map[string]cachedDAAPSession
 	flights         map[string]*inFlightCall
 	mkSession       *MusicKitSession
@@ -73,6 +76,7 @@ func New(opts Options) (*Provider, error) {
 		musicKit:        opts.MusicKit,
 		cacheDir:        opts.CacheDir,
 		cloudCache:      map[string]cloudLibraryCacheEntry{},
+		cloudGen:        map[string]uint64{},
 		cloudSaveTimers: map[string]*time.Timer{},
 		cloudDirty:      map[string]bool{},
 		daapSessions:    map[string]cachedDAAPSession{},
