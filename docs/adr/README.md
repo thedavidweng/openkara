@@ -110,3 +110,4 @@ every other line of the old ADR untouched. Do not delete accepted records.
 - [0065 — Choose lyrics by timing level and keep every result](./0065-choose-lyrics-by-timing-level-and-keep-every-result.md)
 - [0066 — Tag songs with every language they use](./0066-tag-songs-with-every-language-they-use.md)
 - [0067 — Time words on the device with optional models](./0067-time-words-on-the-device-with-optional-models.md)
+- [0068 — Run Streaming Sources on moejs](./0068-run-streaming-sources-on-moejs.md)

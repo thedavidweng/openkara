@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path"
@@ -677,7 +678,8 @@ func installWebGPU(ctx context.Context, client HTTPClient, dir string, plugin *C
 	if _, err := os.Stat(filepath.Join(dest, filepath.FromSlash(library))); err == nil {
 		return filepath.ToSlash(filepath.Join("webgpu", filepath.FromSlash(library)))
 	}
-	if installArchivedArtifact(ctx, client, plugin.catalogArtifact, dest, progress) != nil {
+	if err := installArchivedArtifact(ctx, client, plugin.catalogArtifact, dest, progress); err != nil {
+		log.Printf("openkara: WebGPU plugin install failed: %v", err)
 		return ""
 	}
 	return filepath.ToSlash(filepath.Join("webgpu", filepath.FromSlash(library)))
@@ -809,17 +811,26 @@ func modelFileValid(modelPath string, meta *modelMeta) bool {
 	if err != nil || info.IsDir() || uint64(info.Size()) != meta.Size {
 		return false
 	}
-	if known, ok := verifiedModels.Load(modelPath); ok {
+	digest, err := fileDigest(modelPath)
+	return err == nil && strings.EqualFold(digest, meta.SHA256)
+}
+
+// fileDigest is sha256File for large files that rarely change.
+func fileDigest(path string) (string, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", err
+	}
+	if known, ok := verifiedModels.Load(path); ok {
 		if v := known.(verifiedFile); v.size == info.Size() && v.modTime.Equal(info.ModTime()) {
-			return strings.EqualFold(v.sha256, meta.SHA256)
+			return v.sha256, nil
 		}
 	}
-	digest, err := sha256File(modelPath)
-	if err != nil {
-		return false
+	digest, err := sha256File(path)
+	if err == nil {
+		rememberModelDigest(path, info, digest)
 	}
-	rememberModelDigest(modelPath, info, digest)
-	return strings.EqualFold(digest, meta.SHA256)
+	return digest, err
 }
 func installModel(ctx context.Context, client HTTPClient, appDataDir string, d *modelDownload, generation uint64, progress func(uint64, *uint64)) error {
 	dest := managedModelPath(appDataDir, d.Variant)

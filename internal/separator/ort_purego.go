@@ -14,8 +14,5 @@ func openNativeLibrary(path string) (uintptr, error) {
 func nativeLibrarySymbol(handle uintptr, name string) (uintptr, error) {
 	return purego.Dlsym(handle, name)
 }
-func closeNativeLibrary(handle uintptr) error { return purego.Dlclose(handle) }
-func ortPathPointer(path string) (unsafe.Pointer, any) {
-	b := append([]byte(path), 0)
-	return unsafe.Pointer(&b[0]), b
-}
+func closeNativeLibrary(handle uintptr) error   { return purego.Dlclose(handle) }
+func ortPathPointer(path string) unsafe.Pointer { return unsafe.Pointer(cBytes(path)) }

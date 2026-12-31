@@ -14,5 +14,6 @@ func newSecureTransport(allowLoopback func() bool) *http.Transport {
 		TLSHandshakeTimeout:   15 * time.Second,
 		ResponseHeaderTimeout: 30 * time.Second,
 		ExpectContinueTimeout: 5 * time.Second,
+		IdleConnTimeout:       30 * time.Second,
 	}
 }

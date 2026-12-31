@@ -22,8 +22,11 @@ import (
 )
 
 const (
-	describeTimeout       = 10 * time.Second
-	operationTimeout      = 30 * time.Second
+	describeTimeout  = 10 * time.Second
+	operationTimeout = 30 * time.Second
+	// A server that never answers has to fail the request before the call
+	// reaches operationTimeout, which stops the whole source.
+	responseHeaderTimeout = 15 * time.Second
 	engineMemoryLimit     = 64 << 20
 	maxConcurrentCalls    = 16
 	maxInFlightRequests   = 8
@@ -223,12 +226,8 @@ func newPluginRuntime(ctx context.Context, h *Host, sourceID, packageDir string,
 		redactor:     newSourceRedactor(),
 		sessionGate:  make(chan struct{}, 1),
 	}
-	p.transport = &http.Transport{
-		Proxy:                 nil,
-		DialContext:           secureDialContext(h.loopback),
-		TLSHandshakeTimeout:   15 * time.Second,
-		ExpectContinueTimeout: 5 * time.Second,
-	}
+	p.transport = newSecureTransport(func() bool { return h.loopback })
+	p.transport.ResponseHeaderTimeout = responseHeaderTimeout
 	p.client = p.newClient(jar)
 	if err := p.loadStorage(); err != nil {
 		cancelInst()

@@ -41,7 +41,7 @@ func EffectiveProvider(model.ExecutionProvider) model.ExecutionProvider {
 	return model.ExecutionProviderCPU
 }
 
-func ProviderFallbackReason() string { return "" }
+func loadedGPUFiles() (runtimePath, pluginPath string) { return "", "" }
 
 func defaultBackendFactory(string) BackendFactory {
 	return func(context.Context, string, model.ExecutionProvider) (InferenceBackend, error) {

@@ -250,7 +250,11 @@ func (s *Service) runSeparation(ctx context.Context, songID string, mode model.S
 		finish(s.separationFailed(songID, model.ErrSeparationFailed, err))
 		return
 	}
-	backend, err := s.opts.BackendFactory(ctx, managedModelPath(s.opts.AppDataDir, variant), provider)
+	backend, err := s.openSeparationBackend(ctx, managedModelPath(s.opts.AppDataDir, variant), provider, pcm)
+	if errors.Is(err, context.Canceled) {
+		finish(model.SeparationStatus{SongID: songID, State: model.SeparationIdle})
+		return
+	}
 	if err != nil {
 		finish(s.separationFailed(songID, model.ErrExecutionProviderUnavailable, err))
 		return

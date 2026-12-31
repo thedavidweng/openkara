@@ -8,15 +8,18 @@ import (
 	"fmt"
 	"runtime"
 	"sync"
-	"sync/atomic"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
-// ORT vtable slot indexes for onnxruntime_c_api.h v1.32. ORT only appends
-// entries, so these indexes are stable for API levels 24 through 32.
+// ortAPIVersion is the C API that this file uses. A newer ONNX Runtime still
+// provides it, and an older one refuses it instead of returning a shorter table.
+const ortAPIVersion = 24
+
+// Indexes into struct OrtApi. TestShippedEngine compares them with the header
+// of the engine that OpenKara installs.
 const (
 	ortSlotGetErrorMessage           = 2
 	ortSlotCreateEnv                 = 3
@@ -91,10 +94,7 @@ func strlen(ptr uintptr) int {
 	}
 	return n
 }
-func cBytes(s string) ([]byte, *byte) {
-	b := append([]byte(s), 0)
-	return b, (*byte)(unsafe.Pointer(&b[0]))
-}
+func cBytes(s string) *byte { return &append([]byte(s), 0)[0] }
 
 func (a ortAPI) check(status uintptr) error {
 	if status == 0 {
@@ -108,6 +108,12 @@ func (a ortAPI) check(status uintptr) error {
 	}
 	return errors.New(msg)
 }
+
+// call runs a function that returns an OrtStatus. The directive moves whatever
+// the arguments point to onto the heap and keeps it alive during the call, so
+// a pointer has to be converted to uintptr in the argument list itself.
+//
+//go:uintptrescapes
 func (a ortAPI) call(slot int, args ...uintptr) error {
 	st, _, _ := purego.SyscallN(a.slot(slot), args...)
 	return a.check(st)
@@ -119,11 +125,10 @@ func (a ortAPI) release(slot int, ptr uintptr) {
 }
 
 type ortRuntime struct {
-	library    uintptr
-	api        ortAPI
-	env        uintptr
-	version    string
-	apiVersion uint32
+	library uintptr
+	api     ortAPI
+	env     uintptr
+	version string
 }
 
 func loadORTRuntime(path string) (*ortRuntime, error) {
@@ -145,35 +150,20 @@ func loadORTRuntime(path string) (*ortRuntime, error) {
 	getVersion := *(*uintptr)(ptrAddUintptr(base, unsafe.Sizeof(uintptr(0))))
 	verptr, _, _ := purego.SyscallN(getVersion)
 	version := cString(verptr)
-	var table uintptr
-	var used uint32
-	for v := uint32(32); v >= 24; v-- {
-		table, _, _ = purego.SyscallN(getAPI, uintptr(v))
-		if table != 0 {
-			used = v
-			break
-		}
-	}
+	table, _, _ := purego.SyscallN(getAPI, ortAPIVersion)
 	if table == 0 {
 		_ = closeNativeLibrary(h)
-		return nil, fmt.Errorf("ONNX Runtime does not expose C API 24 or newer")
+		return nil, fmt.Errorf("ONNX Runtime %s does not provide C API %d", version, ortAPIVersion)
 	}
-	rt := &ortRuntime{library: h, api: ortAPI{table: table}, version: version, apiVersion: used}
-	logbytes, logptr := cBytes("openkara")
-	if err := rt.api.call(ortSlotCreateEnv, 3, uintptr(unsafe.Pointer(logptr)), uintptr(unsafe.Pointer(&rt.env))); err != nil {
+	rt := &ortRuntime{library: h, api: ortAPI{table: table}, version: version}
+	if err := rt.api.call(ortSlotCreateEnv, 3, uintptr(unsafe.Pointer(cBytes("openkara"))), uintptr(unsafe.Pointer(&rt.env))); err != nil {
 		_ = closeNativeLibrary(h)
 		return nil, err
 	}
-	runtime.KeepAlive(logbytes)
 	return rt, nil
 }
 func (r *ortRuntime) registerEP(name, path string) error {
-	nb, np := cBytes(name)
-	pp, keep := ortPathPointer(path)
-	err := r.api.call(ortSlotRegisterExecutionProvider, r.env, uintptr(unsafe.Pointer(np)), uintptr(pp))
-	runtime.KeepAlive(nb)
-	runtime.KeepAlive(keep)
-	return err
+	return r.api.call(ortSlotRegisterExecutionProvider, r.env, uintptr(unsafe.Pointer(cBytes(name))), uintptr(ortPathPointer(path)))
 }
 
 type TensorSpec struct {
@@ -191,10 +181,16 @@ type ORTBackend struct {
 	session, options, memoryInfo, allocator uintptr
 	inputs, outputs                         []TensorSpec
 	mu                                      sync.Mutex
+	provider                                model.ExecutionProvider
+	fallback                                string
+}
+
+func (b *ORTBackend) Provider() (active model.ExecutionProvider, fallback string) {
+	return b.provider, b.fallback
 }
 
 func newORTBackend(rt *ortRuntime, modelPath string, provider model.ExecutionProvider) (*ORTBackend, error) {
-	b := &ORTBackend{rt: rt}
+	b := &ORTBackend{rt: rt, provider: provider}
 	fail := func(err error) (*ORTBackend, error) {
 		_ = b.Close()
 		return nil, err
@@ -222,10 +218,7 @@ func newORTBackend(rt *ortRuntime, modelPath string, provider model.ExecutionPro
 	if err != nil {
 		return fail(err)
 	}
-	mp, keep := ortPathPointer(modelPath)
-	err = rt.api.call(ortSlotCreateSession, rt.env, uintptr(mp), b.options, uintptr(unsafe.Pointer(&b.session)))
-	runtime.KeepAlive(keep)
-	if err != nil {
+	if err := rt.api.call(ortSlotCreateSession, rt.env, uintptr(ortPathPointer(modelPath)), b.options, uintptr(unsafe.Pointer(&b.session))); err != nil {
 		return fail(err)
 	}
 	if err := rt.api.call(ortSlotGetAllocatorDefault, uintptr(unsafe.Pointer(&b.allocator))); err != nil {
@@ -244,18 +237,9 @@ func newORTBackend(rt *ortRuntime, modelPath string, provider model.ExecutionPro
 }
 
 func appendXNNPACK(rt *ortRuntime, opts uintptr, threads int) error {
-	nameb, name := cBytes("XNNPACK")
-	kb, k0 := cBytes("XnnpackExecutionProvider.num_threads")
-	vb, v0 := cBytes(fmt.Sprint(threads))
-	keys := []*byte{k0}
-	vals := []*byte{v0}
-	err := rt.api.call(ortSlotSessionOptionsAppendEP, opts, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&keys[0])), uintptr(unsafe.Pointer(&vals[0])), 1)
-	runtime.KeepAlive(nameb)
-	runtime.KeepAlive(kb)
-	runtime.KeepAlive(vb)
-	runtime.KeepAlive(keys)
-	runtime.KeepAlive(vals)
-	return err
+	keys := []*byte{cBytes("XnnpackExecutionProvider.num_threads")}
+	vals := []*byte{cBytes(fmt.Sprint(threads))}
+	return rt.api.call(ortSlotSessionOptionsAppendEP, opts, uintptr(unsafe.Pointer(cBytes("XNNPACK"))), uintptr(unsafe.Pointer(&keys[0])), uintptr(unsafe.Pointer(&vals[0])), 1)
 }
 func appendWebGPU(rt *ortRuntime, opts uintptr) error {
 	var devices uintptr
@@ -276,30 +260,13 @@ func appendWebGPU(rt *ortRuntime, opts uintptr) error {
 	if chosen == 0 {
 		return errors.New("WebGPU execution provider device unavailable")
 	}
-	arr := []uintptr{chosen}
-	kb, k0 := cBytes("powerPreference")
-	vb, v0 := cBytes("high-performance")
-	pb, p0 := cBytes("preserveDevice")
-	pv, p1 := cBytes("1")
-	keys := []*byte{k0, p0}
-	vals := []*byte{v0, p1}
+	keys := []*byte{cBytes("powerPreference"), cBytes("preserveDevice")}
+	vals := []*byte{cBytes("high-performance"), cBytes("1")}
 	if runtime.GOOS == "windows" {
-		kb2, k1 := cBytes("dawnBackendType")
-		vb2, v1 := cBytes("D3D12")
-		keys = append(keys, k1)
-		vals = append(vals, v1)
-		defer runtime.KeepAlive(kb2)
-		defer runtime.KeepAlive(vb2)
+		keys = append(keys, cBytes("dawnBackendType"))
+		vals = append(vals, cBytes("D3D12"))
 	}
-	err := rt.api.call(ortSlotSessionOptionsAppendEPV2, opts, rt.env, uintptr(unsafe.Pointer(&arr[0])), 1, uintptr(unsafe.Pointer(&keys[0])), uintptr(unsafe.Pointer(&vals[0])), uintptr(len(keys)))
-	runtime.KeepAlive(kb)
-	runtime.KeepAlive(vb)
-	runtime.KeepAlive(pb)
-	runtime.KeepAlive(pv)
-	runtime.KeepAlive(keys)
-	runtime.KeepAlive(vals)
-	runtime.KeepAlive(arr)
-	return err
+	return rt.api.call(ortSlotSessionOptionsAppendEPV2, opts, rt.env, uintptr(unsafe.Pointer(&chosen)), 1, uintptr(unsafe.Pointer(&keys[0])), uintptr(unsafe.Pointer(&vals[0])), uintptr(len(keys)))
 }
 
 func (b *ORTBackend) ioSpecs(input bool) ([]TensorSpec, error) {
@@ -384,12 +351,11 @@ func (b *ORTBackend) createTensor(data []float32, dims []int64) (uintptr, *runti
 	if len(data) == 0 {
 		return 0, nil, errors.New("empty tensor data")
 	}
+	// The tensor uses this memory after the call returns, so it stays pinned
+	// until the caller releases the tensor.
 	pin := new(runtime.Pinner)
 	pin.Pin(&data[0])
-	pin.Pin(&dims[0])
 	var value uintptr
-	// ORT writes through this out pointer; pin it with the tensor memory.
-	pin.Pin(&value)
 	err := b.rt.api.call(ortSlotCreateTensorWithData, b.memoryInfo, uintptr(unsafe.Pointer(&data[0])), uintptr(len(data)*4), uintptr(unsafe.Pointer(&dims[0])), uintptr(len(dims)), ortTensorFloat32, uintptr(unsafe.Pointer(&value)))
 	if err != nil {
 		pin.Unpin()
@@ -417,7 +383,6 @@ func (b *ORTBackend) execute(ctx context.Context, inputData map[string][]float32
 		}
 	}()
 	namePtrs := make([]*byte, len(b.inputs))
-	nameBytes := make([][]byte, len(b.inputs))
 	for i, spec := range b.inputs {
 		data, ok := inputData[spec.Name]
 		if !ok {
@@ -429,34 +394,19 @@ func (b *ORTBackend) execute(ctx context.Context, inputData map[string][]float32
 		}
 		values[i] = v
 		pins[i] = p
-		nameBytes[i], namePtrs[i] = cBytes(spec.Name)
+		namePtrs[i] = cBytes(spec.Name)
 	}
 	outNames := make([]*byte, len(b.outputs))
-	outNameBytes := make([][]byte, len(b.outputs))
 	for i, s := range b.outputs {
-		outNameBytes[i], outNames[i] = cBytes(s.Name)
+		outNames[i] = cBytes(s.Name)
 	}
 	outValues := make([]uintptr, len(b.outputs))
-	runopts := new(uintptr)
-	var pin runtime.Pinner
-	defer pin.Unpin()
-	pin.Pin(runopts)
-	pin.Pin(&outValues[0])
-	pin.Pin(&values[0])
-	pin.Pin(&namePtrs[0])
-	pin.Pin(&outNames[0])
-	if err := b.rt.api.call(ortSlotCreateRunOptions, uintptr(unsafe.Pointer(runopts))); err != nil {
+	var runopts uintptr
+	if err := b.rt.api.call(ortSlotCreateRunOptions, uintptr(unsafe.Pointer(&runopts))); err != nil {
 		return err
 	}
-	defer b.rt.api.release(ortSlotReleaseRunOptions, *runopts)
-	err := b.rt.api.call(ortSlotRun, b.session, *runopts, uintptr(unsafe.Pointer(&namePtrs[0])), uintptr(unsafe.Pointer(&values[0])), uintptr(len(values)), uintptr(unsafe.Pointer(&outNames[0])), uintptr(len(outNames)), uintptr(unsafe.Pointer(&outValues[0])))
-	runtime.KeepAlive(nameBytes)
-	runtime.KeepAlive(outNameBytes)
-	runtime.KeepAlive(namePtrs)
-	runtime.KeepAlive(outNames)
-	runtime.KeepAlive(values)
-	runtime.KeepAlive(outValues)
-	if err != nil {
+	defer b.rt.api.release(ortSlotReleaseRunOptions, runopts)
+	if err := b.rt.api.call(ortSlotRun, b.session, runopts, uintptr(unsafe.Pointer(&namePtrs[0])), uintptr(unsafe.Pointer(&values[0])), uintptr(len(values)), uintptr(unsafe.Pointer(&outNames[0])), uintptr(len(outNames)), uintptr(unsafe.Pointer(&outValues[0]))); err != nil {
 		return err
 	}
 	defer func() {
@@ -486,35 +436,29 @@ func (b *ORTBackend) RunSequence(ctx context.Context, inputs map[string][]float3
 	defer b.mu.Unlock()
 	sequence := func(_ TensorSpec, n int) []int64 { return []int64{1, int64(n)} }
 	err = b.execute(ctx, inputs, sequence, func(outputs []uintptr) error {
-		// A stack that grows during a call moves its variables, so what ORT
-		// writes to is pinned on the heap.
-		out := new(struct{ info, count, ptr uintptr })
-		var pin runtime.Pinner
-		defer pin.Unpin()
-		pin.Pin(out)
-		if err := b.rt.api.call(ortSlotGetTensorTypeAndShape, outputs[0], uintptr(unsafe.Pointer(&out.info))); err != nil {
+		var info, count, ptr uintptr
+		if err := b.rt.api.call(ortSlotGetTensorTypeAndShape, outputs[0], uintptr(unsafe.Pointer(&info))); err != nil {
 			return err
 		}
-		defer b.rt.api.release(ortSlotReleaseTensorTypeAndShape, out.info)
-		if err := b.rt.api.call(ortSlotGetDimensionsCount, out.info, uintptr(unsafe.Pointer(&out.count))); err != nil {
+		defer b.rt.api.release(ortSlotReleaseTensorTypeAndShape, info)
+		if err := b.rt.api.call(ortSlotGetDimensionsCount, info, uintptr(unsafe.Pointer(&count))); err != nil {
 			return err
 		}
-		if out.count == 0 {
+		if count == 0 {
 			return errors.New("model output has no dimensions")
 		}
-		dims = make([]int64, out.count)
-		pin.Pin(&dims[0])
-		if err := b.rt.api.call(ortSlotGetDimensions, out.info, uintptr(unsafe.Pointer(&dims[0])), out.count); err != nil {
+		dims = make([]int64, count)
+		if err := b.rt.api.call(ortSlotGetDimensions, info, uintptr(unsafe.Pointer(&dims[0])), count); err != nil {
 			return err
 		}
 		n := dimsCount(dims)
 		if n == 0 {
 			return errors.New("model output is empty")
 		}
-		if err := b.rt.api.call(ortSlotGetTensorMutableData, outputs[0], uintptr(unsafe.Pointer(&out.ptr))); err != nil {
+		if err := b.rt.api.call(ortSlotGetTensorMutableData, outputs[0], uintptr(unsafe.Pointer(&ptr))); err != nil {
 			return err
 		}
-		data = append([]float32(nil), unsafe.Slice((*float32)(ptrFromUintptr(out.ptr)), n)...)
+		data = append([]float32(nil), unsafe.Slice((*float32)(ptrFromUintptr(ptr)), n)...)
 		return nil
 	})
 	return data, dims, err
@@ -543,11 +487,7 @@ func (b *ORTBackend) copyOutputs(outValues []uintptr, outputData map[string][]fl
 		if err != nil {
 			return err
 		}
-		srcs := []uintptr{outValues[i]}
-		dsts := []uintptr{cpuValue}
-		copyErr := b.rt.api.call(ortSlotCopyTensors, b.rt.env, uintptr(unsafe.Pointer(&srcs[0])), uintptr(unsafe.Pointer(&dsts[0])), 0, 1)
-		runtime.KeepAlive(srcs)
-		runtime.KeepAlive(dsts)
+		copyErr := b.rt.api.call(ortSlotCopyTensors, b.rt.env, uintptr(unsafe.Pointer(&outValues[i])), uintptr(unsafe.Pointer(&cpuValue)), 0, 1)
 		b.rt.api.release(ortSlotReleaseValue, cpuValue)
 		pin.Unpin()
 		if copyErr != nil {
@@ -593,9 +533,23 @@ func EffectiveProvider(provider model.ExecutionProvider) model.ExecutionProvider
 // across process restart.
 var ortProcessState struct {
 	sync.Mutex
-	committedPath    string
-	runtime          *ortRuntime
-	webgpuRegistered bool
+	committedPath string
+	runtime       *ortRuntime
+	webgpuPath    string // the registered plugin
+	webgpuErr     error  // why the last registration failed
+}
+
+// loadedGPUFiles returns the engine and the WebGPU plugin that this process uses.
+func loadedGPUFiles() (runtimePath, pluginPath string) {
+	ortProcessState.Lock()
+	defer ortProcessState.Unlock()
+	return ortProcessState.committedPath, ortProcessState.webgpuPath
+}
+
+func webgpuRegistrationError() error {
+	ortProcessState.Lock()
+	defer ortProcessState.Unlock()
+	return ortProcessState.webgpuErr
 }
 
 func committedRuntimePath() string {
@@ -627,27 +581,23 @@ func commitORTRuntime(path string, provider model.ExecutionProvider, webgpuPath 
 }
 
 // registerWebGPU makes WebGPU available to new sessions, also when it is chosen
-// after the engine loaded. Without it, session creation falls back to
-// XNNPACK/CPU. The caller holds ortProcessState.
+// after the engine loaded. The caller holds ortProcessState.
 func registerWebGPU(provider model.ExecutionProvider, path string) {
-	if provider != model.ExecutionProviderWebGPU || path == "" || ortProcessState.webgpuRegistered {
+	if provider != model.ExecutionProviderWebGPU || ortProcessState.webgpuPath != "" {
 		return
 	}
-	ortProcessState.webgpuRegistered = ortProcessState.runtime.registerEP("WebGPU", path) == nil
+	if path == "" {
+		ortProcessState.webgpuErr = errors.New("WebGPU plugin is not installed")
+		return
+	}
+	if err := ortProcessState.runtime.registerEP("WebGPU", path); err != nil {
+		ortProcessState.webgpuErr = fmt.Errorf("load WebGPU plugin: %w", err)
+		return
+	}
+	ortProcessState.webgpuPath, ortProcessState.webgpuErr = path, nil
 }
 
 var ErrNoRuntime = errors.New("ONNX Runtime is not installed")
-
-var providerFallbackReason atomic.Pointer[string]
-
-// ProviderFallbackReason is why the last model load left the configured
-// execution provider for a fallback, or "" when it did not.
-func ProviderFallbackReason() string {
-	if reason := providerFallbackReason.Load(); reason != nil {
-		return *reason
-	}
-	return ""
-}
 
 func defaultBackendFactory(appDataDir string) BackendFactory {
 	return func(ctx context.Context, modelPath string, provider model.ExecutionProvider) (InferenceBackend, error) {
@@ -667,20 +617,28 @@ func defaultBackendFactory(appDataDir string) BackendFactory {
 		if err != nil {
 			return nil, err
 		}
-		b, err := newORTBackend(rt, modelPath, effective)
-		providerFallbackReason.Store(nil)
-		if err != nil && effective == model.ExecutionProviderWebGPU {
-			reason := err.Error()
-			for _, fallback := range []model.ExecutionProvider{model.ExecutionProviderXNNPACK, model.ExecutionProviderCPU} {
-				if b, err = newORTBackend(rt, modelPath, fallback); err == nil {
-					providerFallbackReason.Store(&reason)
-					break
-				}
+		if effective != model.ExecutionProviderWebGPU {
+			return newInferenceBackend(rt, modelPath, effective, "")
+		}
+		if err = webgpuRegistrationError(); err == nil {
+			var b InferenceBackend
+			if b, err = newInferenceBackend(rt, modelPath, effective, ""); err == nil {
+				return b, nil
 			}
 		}
-		if err != nil {
-			return nil, err
+		reason := err.Error()
+		if b, err := newInferenceBackend(rt, modelPath, model.ExecutionProviderXNNPACK, reason); err == nil {
+			return b, nil
 		}
-		return b, nil
+		return newInferenceBackend(rt, modelPath, model.ExecutionProviderCPU, reason)
 	}
+}
+
+func newInferenceBackend(rt *ortRuntime, modelPath string, provider model.ExecutionProvider, fallback string) (InferenceBackend, error) {
+	b, err := newORTBackend(rt, modelPath, provider)
+	if err != nil {
+		return nil, err
+	}
+	b.fallback = fallback
+	return b, nil
 }
