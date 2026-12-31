@@ -615,3 +615,461 @@ func TestWipeAndAccountSwitchDuringFetchOfflineLeavesNoOrphans(t *testing.T) {
 		})
 	}
 }
+
+type interceptOfflineSource struct {
+	inner *offlineSource
+	on    func(ctx context.Context, method string, params any) error
+}
+
+func (s *interceptOfflineSource) CallSource(ctx context.Context, sourceID, method string, params, out any) error {
+	if s.on != nil {
+		if err := s.on(ctx, method, params); err != nil {
+			return err
+		}
+	}
+	return s.inner.CallSource(ctx, sourceID, method, params, out)
+}
+
+func TestOfflineDownloadsRunConcurrently(t *testing.T) {
+	f := newOfflineFixture(t)
+	var (
+		inFlight    atomic.Int32
+		maxInFlight atomic.Int32
+		reached     = make(chan struct{})
+		release     = make(chan struct{})
+		reachedOnce sync.Once
+	)
+	src := &interceptOfflineSource{
+		inner: f.source,
+		on: func(ctx context.Context, method string, _ any) error {
+			if method != "tracks.get" {
+				return nil
+			}
+			cur := inFlight.Add(1)
+			defer inFlight.Add(-1)
+			for {
+				prev := maxInFlight.Load()
+				if cur <= prev || maxInFlight.CompareAndSwap(prev, cur) {
+					break
+				}
+			}
+			if cur == offlineMaxConcurrency {
+				reachedOnce.Do(func() { close(reached) })
+			}
+			select {
+			case <-release:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		},
+	}
+
+	service, err := New(Options{DataRoot: f.root, Source: src, Credentials: f.secrets, AllowLoopbackHTTP: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+
+	idle := make(chan model.OfflineStatus, 8)
+	var busy atomic.Bool
+	service.SetHooks(Hooks{OfflineChanged: func(status model.OfflineStatus) {
+		if busy.Load() && status.Total == 0 {
+			idle <- status
+		}
+		busy.Store(status.Total != 0)
+	}})
+	service.ObserveSession(offlineSession("me", 10, time.Now().Add(time.Hour)))
+
+	ids := []string{"1", "2", "3", "4", "5", "6"}
+	if left, err := service.DownloadOffline("songs", ids); err != nil || left != 0 {
+		t.Fatalf("DownloadOffline: %d %v", left, err)
+	}
+
+	select {
+	case <-reached:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("did not reach %d concurrent downloads (max=%d)", offlineMaxConcurrency, maxInFlight.Load())
+	}
+
+	status, err := service.OfflineStatus("songs")
+	if err != nil {
+		t.Fatalf("OfflineStatus: %v", err)
+	}
+	downloading, queued := 0, 0
+	for _, state := range status.Songs {
+		switch state {
+		case model.OfflineSongDownloading:
+			downloading++
+		case model.OfflineSongQueued:
+			queued++
+		}
+	}
+	if downloading != offlineMaxConcurrency {
+		t.Fatalf("downloading = %d, want %d (status=%+v)", downloading, offlineMaxConcurrency, status)
+	}
+	if queued != len(ids)-offlineMaxConcurrency {
+		t.Fatalf("queued = %d, want %d (status=%+v)", queued, len(ids)-offlineMaxConcurrency, status)
+	}
+
+	close(release)
+	finalStatus := receive(t, idle)
+	if finalStatus.Downloaded != len(ids) {
+		t.Fatalf("downloaded = %d, want %d", finalStatus.Downloaded, len(ids))
+	}
+	if got := maxInFlight.Load(); got != offlineMaxConcurrency {
+		t.Fatalf("max concurrent downloads = %d, want %d", got, offlineMaxConcurrency)
+	}
+}
+
+func TestFetchOfflineParallelizesMediaLyricsAndArtwork(t *testing.T) {
+	t.Run("media lyrics and artwork overlap", func(t *testing.T) {
+		var (
+			arrived atomic.Int32
+			allIn   = make(chan struct{})
+			allOnce sync.Once
+		)
+		waitBarrier := func(ctx context.Context) error {
+			if arrived.Add(1) == 3 {
+				allOnce.Do(func() { close(allIn) })
+			}
+			select {
+			case <-allIn:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(3 * time.Second):
+				return errors.New("timed out waiting for parallel media, lyrics, and artwork")
+			}
+		}
+
+		media := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/cover.png") {
+				if err := waitBarrier(r.Context()); err != nil {
+					http.Error(w, err.Error(), http.StatusRequestTimeout)
+					return
+				}
+			}
+			_, _ = w.Write(offlineContainer)
+		}))
+		t.Cleanup(media.Close)
+
+		base := &offlineSource{media: media.URL, reports: make(chan string, 4)}
+		src := &interceptOfflineSource{
+			inner: base,
+			on: func(ctx context.Context, method string, _ any) error {
+				if method == "media.resolve" || method == "lyrics.get" {
+					return waitBarrier(ctx)
+				}
+				return nil
+			},
+		}
+
+		service, err := New(Options{DataRoot: t.TempDir(), Source: src, Credentials: credentials.NewMemoryStore(), AllowLoopbackHTTP: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer service.Close()
+
+		idle := make(chan model.OfflineStatus, 4)
+		var busy atomic.Bool
+		service.SetHooks(Hooks{OfflineChanged: func(status model.OfflineStatus) {
+			if busy.Load() && status.Total == 0 {
+				idle <- status
+			}
+			busy.Store(status.Total != 0)
+		}})
+		service.ObserveSession(offlineSession("me", 5, time.Now().Add(time.Hour)))
+		if left, err := service.DownloadOffline("songs", []string{"1"}); err != nil || left != 0 {
+			t.Fatalf("DownloadOffline: %d %v", left, err)
+		}
+		status := receive(t, idle)
+		if status.Downloaded != 1 {
+			t.Fatalf("downloaded = %d, want 1", status.Downloaded)
+		}
+		if arrived.Load() != 3 {
+			t.Fatalf("arrived = %d, want 3", arrived.Load())
+		}
+	})
+
+	t.Run("artwork error is ignored", func(t *testing.T) {
+		media := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/cover.png") {
+				http.Error(w, "boom", http.StatusInternalServerError)
+				return
+			}
+			_, _ = w.Write(offlineContainer)
+		}))
+		t.Cleanup(media.Close)
+
+		f := &offlineFixture{
+			t:       t,
+			source:  &offlineSource{media: media.URL, reports: make(chan string, 4)},
+			secrets: credentials.NewMemoryStore(),
+			root:    t.TempDir(),
+			idle:    make(chan model.OfflineStatus, 8),
+			failed:  make(chan struct{}, 4),
+		}
+		service := f.start()
+		defer service.Close()
+		service.ObserveSession(offlineSession("me", 5, time.Now().Add(time.Hour)))
+		status := f.download(service, "1")
+		if status.Downloaded != 1 {
+			t.Fatalf("downloaded = %d, want 1", status.Downloaded)
+		}
+		select {
+		case <-f.failed:
+			t.Fatal("artwork failure should not fail download")
+		default:
+		}
+	})
+
+	t.Run("lyrics error cancels in-flight media fetch", func(t *testing.T) {
+		mediaStarted := make(chan struct{}, 1)
+		mediaCanceled := make(chan struct{}, 1)
+		media := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/song.kit") {
+				select {
+				case mediaStarted <- struct{}{}:
+				default:
+				}
+				<-r.Context().Done()
+				select {
+				case mediaCanceled <- struct{}{}:
+				default:
+				}
+				return
+			}
+			_, _ = w.Write(offlineContainer)
+		}))
+		t.Cleanup(media.Close)
+
+		base := &offlineSource{media: media.URL, reports: make(chan string, 4)}
+		src := &interceptOfflineSource{
+			inner: base,
+			on: func(ctx context.Context, method string, _ any) error {
+				if method == "lyrics.get" {
+					select {
+					case <-mediaStarted:
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+					return errors.New("lyrics failed")
+				}
+				return nil
+			},
+		}
+
+		service, err := New(Options{DataRoot: t.TempDir(), Source: src, Credentials: credentials.NewMemoryStore(), AllowLoopbackHTTP: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer service.Close()
+
+		service.ObserveSession(offlineSession("me", 5, time.Now().Add(time.Hour)))
+		lib, err := service.offline.open(service, "songs")
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = service.fetchOffline(context.Background(), lib, "1")
+		if err == nil || !strings.Contains(err.Error(), "lyrics failed") {
+			t.Fatalf("fetchOffline err = %v, want lyrics failed", err)
+		}
+		receive(t, mediaCanceled)
+	})
+}
+
+func TestOfflineIndexWritesAreCoalesced(t *testing.T) {
+	f := newOfflineFixture(t)
+	service := f.start()
+	defer service.Close()
+
+	service.ObserveSession(offlineSession("me", 20, time.Now().Add(time.Hour)))
+
+	var indexWrites atomic.Int32
+	service.offline.testWriteFile = func(path string, contents []byte) error {
+		if filepath.Base(path) == offlineIndexName {
+			indexWrites.Add(1)
+		}
+		return config.WriteFileAtomically(path, contents)
+	}
+
+	const count = 10
+	ids := make([]string, count)
+	for i := range count {
+		ids[i] = fmt.Sprintf("track-%d", i+1)
+	}
+	status := f.download(service, ids...)
+	if status.Downloaded != count {
+		t.Fatalf("downloaded = %d, want %d", status.Downloaded, count)
+	}
+	writes := indexWrites.Load()
+	if writes == 0 || writes >= count {
+		t.Fatalf("index writes = %d for %d songs, want 0 < writes < %d", writes, count, count)
+	}
+
+	// Verify durability across restart while source is down.
+	f.source.down.Store(true)
+	restarted := f.start()
+	defer restarted.Close()
+	for _, id := range ids {
+		if !playable(restarted, id) {
+			t.Fatalf("track %s not playable after restart", id)
+		}
+	}
+}
+
+func TestRunOfflineFinalFlushFailureTriggersOfflineFailed(t *testing.T) {
+	f := newOfflineFixture(t)
+	service := f.start()
+	defer service.Close()
+
+	service.ObserveSession(offlineSession("me", 5, time.Now().Add(time.Hour)))
+	service.offline.testWriteFile = func(path string, contents []byte) error {
+		if filepath.Base(path) == offlineIndexName {
+			return errors.New("disk full")
+		}
+		return config.WriteFileAtomically(path, contents)
+	}
+
+	f.download(service, "1")
+	receive(t, f.failed)
+}
+
+func TestCancelOfflineDownloadsCancelsConcurrentWorkers(t *testing.T) {
+	f := newOfflineFixture(t)
+	var (
+		inFlight    atomic.Int32
+		reached     = make(chan struct{})
+		reachedOnce sync.Once
+	)
+	src := &interceptOfflineSource{
+		inner: f.source,
+		on: func(ctx context.Context, method string, _ any) error {
+			if method != "tracks.get" {
+				return nil
+			}
+			if inFlight.Add(1) == offlineMaxConcurrency {
+				reachedOnce.Do(func() { close(reached) })
+			}
+			defer inFlight.Add(-1)
+			<-ctx.Done()
+			return ctx.Err()
+		},
+	}
+
+	service, err := New(Options{DataRoot: f.root, Source: src, Credentials: f.secrets, AllowLoopbackHTTP: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+
+	failed := make(chan struct{}, 4)
+	service.SetHooks(Hooks{
+		OfflineFailed: func() { failed <- struct{}{} },
+	})
+	service.ObserveSession(offlineSession("me", 10, time.Now().Add(time.Hour)))
+
+	if left, err := service.DownloadOffline("songs", []string{"1", "2", "3", "4", "5", "6"}); err != nil || left != 0 {
+		t.Fatalf("DownloadOffline: %d %v", left, err)
+	}
+	receive(t, reached)
+
+	if err := service.CancelOfflineDownloads("songs"); err != nil {
+		t.Fatalf("CancelOfflineDownloads: %v", err)
+	}
+	isRunning := func() bool {
+		service.offline.mu.Lock()
+		defer service.offline.mu.Unlock()
+		lib := service.offline.libraries["songs"]
+		return lib != nil && lib.running
+	}
+	for deadline := time.Now().Add(5 * time.Second); isRunning(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("download runner never exited after cancel")
+		}
+	}
+	status, err := service.OfflineStatus("songs")
+	if err != nil {
+		t.Fatalf("OfflineStatus: %v", err)
+	}
+	if status.Downloaded != 0 || len(status.Songs) != 0 {
+		t.Fatalf("status after cancel: %+v", status)
+	}
+	if got := inFlight.Load(); got != 0 {
+		t.Fatalf("in-flight workers after cancel = %d, want 0", got)
+	}
+	select {
+	case <-failed:
+		t.Fatal("cancel should not trigger OfflineFailed")
+	default:
+	}
+}
+
+func BenchmarkOfflineBulkDownload(b *testing.B) {
+	const (
+		trackCount = 9
+		rpcLatency = 15 * time.Millisecond
+	)
+	media := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(rpcLatency)
+		_, _ = w.Write(offlineContainer)
+	}))
+	b.Cleanup(media.Close)
+
+	ids := make([]string, trackCount)
+	for i := range trackCount {
+		ids[i] = fmt.Sprintf("bench-%d", i+1)
+	}
+
+	b.ResetTimer()
+	var totalIndexWrites atomic.Int64
+	for range b.N {
+		base := &offlineSource{media: media.URL, reports: make(chan string, 16)}
+		src := &interceptOfflineSource{
+			inner: base,
+			on: func(ctx context.Context, _ string, _ any) error {
+				timer := time.NewTimer(rpcLatency)
+				defer timer.Stop()
+				select {
+				case <-timer.C:
+					return nil
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			},
+		}
+		service, err := New(Options{DataRoot: b.TempDir(), Source: src, Credentials: credentials.NewMemoryStore(), AllowLoopbackHTTP: true})
+		if err != nil {
+			b.Fatal(err)
+		}
+		idle := make(chan model.OfflineStatus, 8)
+		var busy atomic.Bool
+		service.SetHooks(Hooks{OfflineChanged: func(status model.OfflineStatus) {
+			if busy.Load() && status.Total == 0 {
+				idle <- status
+			}
+			busy.Store(status.Total != 0)
+		}})
+		service.ObserveSession(offlineSession("me", trackCount+1, time.Now().Add(time.Hour)))
+		service.offline.testWriteFile = func(path string, contents []byte) error {
+			if filepath.Base(path) == offlineIndexName {
+				totalIndexWrites.Add(1)
+			}
+			return config.WriteFileAtomically(path, contents)
+		}
+		if left, err := service.DownloadOffline("songs", ids); err != nil || left != 0 {
+			b.Fatalf("DownloadOffline: %d %v", left, err)
+		}
+		select {
+		case status := <-idle:
+			if status.Downloaded != trackCount {
+				b.Fatalf("downloaded = %d, want %d", status.Downloaded, trackCount)
+			}
+		case <-time.After(10 * time.Second):
+			b.Fatal("timed out waiting for bulk download")
+		}
+		_ = service.Close()
+	}
+	b.ReportMetric(float64(totalIndexWrites.Load())/float64(b.N), "index_writes/op")
+}

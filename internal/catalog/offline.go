@@ -33,6 +33,12 @@ const (
 	offlinePlaysPerReport    = 100
 	// offlineMaxFailures in a row stop a run: the service or the link is down.
 	offlineMaxFailures = 3
+	// offlineMaxConcurrency caps concurrent track downloads per source.
+	offlineMaxConcurrency = 3
+	// offlineSaveDebounce coalesces index writes during bulk downloads.
+	offlineSaveDebounce = 250 * time.Millisecond
+	// offlineSaveBatchSize flushes pending index updates after this many writes.
+	offlineSaveBatchSize = 8
 )
 
 type offlineSong struct {
@@ -74,15 +80,18 @@ type offlineLibrary struct {
 	// saveMu while holding offlineStore.mu.
 	saveMu sync.Mutex
 
-	seal     cipher.AEAD
-	index    offlineIndex
-	epoch    uint64
-	saveSeq  uint64
-	savedSeq uint64
-	saving   bool
+	seal          cipher.AEAD
+	index         offlineIndex
+	epoch         uint64
+	saveSeq       uint64
+	savedSeq      uint64
+	saving        bool
+	saveImmediate bool
+	saveWake      chan struct{}
 
 	queue            []string
-	current          string
+	active           map[string]struct{}
+	wake             chan struct{}
 	cancel           context.CancelFunc
 	running          bool
 	completed, total int
@@ -107,8 +116,16 @@ type offlineStore struct {
 	pendingChanged []model.OfflineStatus
 
 	// Optional test hooks; nil in production.
-	testWriteFile func(path string, contents []byte) error
-	testReadFile  func(path string) ([]byte, error)
+	testWriteFile    func(path string, contents []byte) error
+	testReadFile     func(path string) ([]byte, error)
+	testSaveDebounce time.Duration
+}
+
+func (o *offlineStore) saveDebounce() time.Duration {
+	if o.testSaveDebounce > 0 {
+		return o.testSaveDebounce
+	}
+	return offlineSaveDebounce
 }
 
 // offlineListening measures how much of a downloaded song was heard.
@@ -155,11 +172,30 @@ func (o *offlineStore) readSealed(dir string, seal cipher.AEAD, name string) ([]
 	return seal.Open(nil, nil, sealed, []byte(name))
 }
 
+func (l *offlineLibrary) notifyWakeLocked() {
+	if l.wake != nil {
+		select {
+		case l.wake <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (l *offlineLibrary) notifySaveWakeLocked() {
+	if l.saveWake != nil {
+		select {
+		case l.saveWake <- struct{}{}:
+		default:
+		}
+	}
+}
+
 func (l *offlineLibrary) stop() {
 	l.queue, l.total = nil, l.completed
 	if l.cancel != nil {
 		l.cancel()
 	}
+	l.notifyWakeLocked()
 }
 
 func (l *offlineLibrary) status() model.OfflineStatus {
@@ -173,8 +209,8 @@ func (l *offlineLibrary) status() model.OfflineStatus {
 	for _, id := range l.queue {
 		status.Songs[id] = model.OfflineSongQueued
 	}
-	if l.current != "" {
-		status.Songs[l.current] = model.OfflineSongDownloading
+	for id := range l.active {
+		status.Songs[id] = model.OfflineSongDownloading
 	}
 	return status
 }
@@ -204,6 +240,9 @@ func (o *offlineStore) open(s *Service, sourceID string) (*offlineLibrary, error
 		sourceID: sourceID,
 		dir:      filepath.Join(root, offlineName(sourceID)),
 		index:    offlineIndex{Songs: map[string]offlineSong{}},
+		active:   map[string]struct{}{},
+		wake:     make(chan struct{}, 1),
+		saveWake: make(chan struct{}, 1),
 	}
 	var openErr error
 	if _, err := os.Stat(filepath.Join(library.dir, offlineIndexName)); err == nil {
@@ -332,6 +371,7 @@ func (o *offlineStore) wipeLocked(library *offlineLibrary) (model.OfflineStatus,
 	library.seal = nil
 	library.index = offlineIndex{Songs: map[string]offlineSong{}}
 	library.savedSeq = library.saveSeq
+	library.notifySaveWakeLocked()
 	dir, sourceID := library.dir, library.sourceID
 	status := library.status()
 	o.mu.Unlock()
@@ -399,6 +439,9 @@ func (s *Service) saveLibraryLocked(library *offlineLibrary) error {
 			library.savedSeq = targetSeq
 		}
 		done := library.savedSeq >= library.saveSeq || library.seal == nil
+		if done {
+			library.notifySaveWakeLocked()
+		}
 		s.offline.mu.Unlock()
 		if done {
 			return nil
@@ -406,32 +449,89 @@ func (s *Service) saveLibraryLocked(library *offlineLibrary) error {
 	}
 }
 
-// scheduleSaveLocked ensures a background goroutine persists pending index updates.
+// scheduleSaveLocked ensures a background goroutine persists pending index updates promptly.
 // Caller must hold s.offline.mu.
 func (s *Service) scheduleSaveLocked(library *offlineLibrary) {
-	if library.saving || library.seal == nil {
+	if library.seal == nil {
 		return
 	}
-	library.saving = true
-	go s.runSaveLoop(library)
+	library.saveImmediate = true
+	if !library.saving {
+		library.saving = true
+		go s.runSaveLoop(library)
+		return
+	}
+	library.notifySaveWakeLocked()
+}
+
+// scheduleDebouncedSaveLocked schedules a coalesced background index save,
+// flushing immediately once enough updates have accumulated.
+// Caller must hold s.offline.mu.
+func (s *Service) scheduleDebouncedSaveLocked(library *offlineLibrary) {
+	if library.seal == nil {
+		return
+	}
+	if library.saveSeq-library.savedSeq >= offlineSaveBatchSize {
+		library.saveImmediate = true
+	}
+	if !library.saving {
+		library.saving = true
+		go s.runSaveLoop(library)
+		return
+	}
+	if library.saveImmediate {
+		library.notifySaveWakeLocked()
+	}
 }
 
 func (s *Service) runSaveLoop(library *offlineLibrary) {
+	debounce := s.offline.saveDebounce()
 	for {
 		s.offline.mu.Lock()
 		target := library.saveSeq
 		if library.seal == nil || library.savedSeq >= target {
 			library.saving = false
+			library.saveImmediate = false
 			s.offline.mu.Unlock()
 			return
 		}
+		immediate := library.saveImmediate || library.saveSeq-library.savedSeq >= offlineSaveBatchSize || debounce <= 0
+		wake := library.saveWake
+		if immediate {
+			library.saveImmediate = false
+		}
 		s.offline.mu.Unlock()
 
+		if !immediate {
+			timer := time.NewTimer(debounce)
+			select {
+			case <-timer.C:
+			case <-wake:
+				if !timer.Stop() {
+					select {
+					case <-timer.C:
+					default:
+					}
+				}
+			}
+			s.offline.mu.Lock()
+			target = library.saveSeq
+			if library.seal == nil || library.savedSeq >= target {
+				library.saving = false
+				library.saveImmediate = false
+				s.offline.mu.Unlock()
+				return
+			}
+			library.saveImmediate = false
+			s.offline.mu.Unlock()
+		}
+
 		if err := s.saveLibrary(library); err != nil {
-			log.Printf("openkara: could not save a play of an offline song: %v", err)
+			log.Printf("openkara: could not save offline songs of %s: %v", library.sourceID, err)
 			s.offline.mu.Lock()
 			if library.saveSeq == target || library.seal == nil {
 				library.saving = false
+				library.saveImmediate = false
 				s.offline.mu.Unlock()
 				return
 			}
@@ -472,6 +572,7 @@ func (s *Service) ObserveSession(session model.StreamingSession) {
 		library.seal = nil
 		library.index = offlineIndex{Songs: map[string]offlineSong{}}
 		library.savedSeq = library.saveSeq
+		library.notifySaveWakeLocked()
 	}
 	library.index.SignedIn = session.SignedIn
 	if session.SignedIn {
@@ -576,9 +677,13 @@ func (s *Service) DownloadOffline(sourceID string, trackIDs []string) (left int,
 		library.queue = append(library.queue, id)
 		library.total++
 	}
-	if len(library.queue) != 0 && !library.running {
-		library.running = true
-		go s.runOffline(library)
+	if len(library.queue) != 0 {
+		if !library.running {
+			library.running = true
+			go s.runOffline(library)
+		} else {
+			library.notifyWakeLocked()
+		}
 	}
 	s.queueOfflineChangedLocked(library)
 	s.offline.mu.Unlock()
@@ -675,13 +780,43 @@ func (s *Service) RemoveOffline(sourceID string, trackIDs []string) error {
 	return err
 }
 
-// runOffline downloads the queue of a library one song at a time.
+type offlineFetchResult struct {
+	id  string
+	ctx context.Context
+	err error
+}
+
+// runOffline downloads the queue of a library with bounded concurrency.
 func (s *Service) runOffline(library *offlineLibrary) {
 	failed, inRow := false, 0
+	results := make(chan offlineFetchResult, offlineMaxConcurrency)
+	runCtx, runCancel := context.WithCancel(context.Background())
+
+	s.offline.mu.Lock()
+	if library.active == nil {
+		library.active = map[string]struct{}{}
+	}
+	library.cancel = runCancel
+	wake := library.wake
+	s.offline.mu.Unlock()
+
 	for {
 		s.offline.mu.Lock()
-		if len(library.queue) == 0 {
-			library.running, library.completed, library.total = false, 0, 0
+		if len(library.active) == 0 && len(library.queue) == 0 {
+			s.offline.mu.Unlock()
+
+			if err := s.saveLibrary(library); err != nil {
+				log.Printf("openkara: could not save offline songs of %s: %v", library.sourceID, err)
+				failed = true
+			}
+
+			s.offline.mu.Lock()
+			if len(library.queue) > 0 {
+				s.offline.mu.Unlock()
+				continue
+			}
+			runCancel()
+			library.running, library.completed, library.total, library.cancel = false, 0, 0, nil
 			s.queueOfflineChangedLocked(library)
 			s.offline.mu.Unlock()
 			s.flushOfflineChanged()
@@ -690,33 +825,64 @@ func (s *Service) runOffline(library *offlineLibrary) {
 			}
 			return
 		}
-		id := library.queue[0]
-		library.queue, library.current = library.queue[1:], id
-		ctx, cancel := context.WithCancel(context.Background())
-		library.cancel = cancel
-		s.queueOfflineChangedLocked(library)
-		s.offline.mu.Unlock()
-		s.flushOfflineChanged()
 
-		err := s.fetchOffline(ctx, library, id)
-
-		s.offline.mu.Lock()
-		cancelled := ctx.Err() != nil
-		cancel()
-		library.current, library.cancel = "", nil
-		if !cancelled {
-			library.completed++
-		}
-		if err == nil || cancelled {
+		if len(library.active) == 0 && runCtx.Err() != nil {
+			runCancel()
+			runCtx, runCancel = context.WithCancel(context.Background())
+			library.cancel = runCancel
 			inRow = 0
-		} else {
-			log.Printf("openkara: could not download a song of %s: %v", library.sourceID, err)
-			failed, inRow = true, inRow+1
-			if inRow == offlineMaxFailures {
-				library.stop()
+		}
+
+		var dispatched []string
+		for runCtx.Err() == nil && len(library.queue) > 0 && len(library.active) < offlineMaxConcurrency && len(library.active)+inRow < offlineMaxFailures {
+			id := library.queue[0]
+			library.queue = library.queue[1:]
+			library.active[id] = struct{}{}
+			dispatched = append(dispatched, id)
+		}
+		if len(dispatched) > 0 {
+			s.queueOfflineChangedLocked(library)
+		}
+		ctx := runCtx
+		s.offline.mu.Unlock()
+
+		if len(dispatched) > 0 {
+			s.flushOfflineChanged()
+			for _, id := range dispatched {
+				go func(trackID string, fetchCtx context.Context) {
+					results <- offlineFetchResult{
+						id:  trackID,
+						ctx: fetchCtx,
+						err: s.fetchOffline(fetchCtx, library, trackID),
+					}
+				}(id, ctx)
 			}
 		}
-		s.offline.mu.Unlock()
+
+		select {
+		case res := <-results:
+			s.offline.mu.Lock()
+			delete(library.active, res.id)
+			cancelled := res.ctx.Err() != nil
+			if !cancelled {
+				library.completed++
+			}
+			if res.err == nil || cancelled {
+				inRow = 0
+			} else {
+				log.Printf("openkara: could not download a song of %s: %v", library.sourceID, res.err)
+				failed, inRow = true, inRow+1
+				if inRow >= offlineMaxFailures {
+					library.stop()
+				}
+			}
+			if len(library.active) > 0 || len(library.queue) > 0 {
+				s.queueOfflineChangedLocked(library)
+			}
+			s.offline.mu.Unlock()
+			s.flushOfflineChanged()
+		case <-wake:
+		}
 	}
 }
 
@@ -726,34 +892,93 @@ func (s *Service) fetchOffline(ctx context.Context, library *offlineLibrary, tra
 	if err != nil {
 		return err
 	}
-	resolution, err := s.resolveMediaPurpose(ctx, sourceID, trackID, "offline")
-	if err != nil {
-		return err
-	}
-	if resolution.Kind == "refusal" {
-		return resolution.refused()
-	}
-	multitrack, err := s.multitrackFrom(sourceID, resolution)
-	if err != nil {
-		return err
-	}
-	var container bytes.Buffer
-	if err := s.transferMedia(ctx, sourceID, multitrack.Container.URL, multitrack.Container.Headers, offlineMaxBytes, &container, nil); err != nil {
-		return err
-	}
-	if size := multitrack.Container.SizeBytes; size != nil && *size != uint64(container.Len()) {
-		return fmt.Errorf("offline song has %d of %d bytes", container.Len(), *size)
-	}
-	lyrics, err := s.Lyrics(ctx, sourceID, trackID)
-	if err != nil {
-		return err
-	}
-	song := offlineSong{Track: track, Stems: multitrack.Stems, DurationMS: multitrack.Container.DurationMS, ReportAfterMS: resolution.ReportAfterMS, AddedAt: time.Now()}
-	if track.CoverURL != nil {
-		song.Artwork = s.artwork.descriptor(*track.CoverURL)
-		if _, _, err := s.artwork.Load(ctx, *track.CoverURL); err != nil {
-			log.Printf("openkara: offline song has no cover: %v", err)
+
+	fetchCtx, cancelFetch := context.WithCancel(ctx)
+	defer cancelFetch()
+
+	var (
+		wg         sync.WaitGroup
+		resolution mediaResolution
+		multitrack *model.ResolvedMultitrack
+		container  bytes.Buffer
+		mediaErr   error
+		lyrics     string
+		lyricsErr  error
+		artwork    *resourceDescriptor
+	)
+
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		var err error
+		resolution, err = s.resolveMediaPurpose(fetchCtx, sourceID, trackID, "offline")
+		if err != nil {
+			mediaErr = err
+			cancelFetch()
+			return
 		}
+		if resolution.Kind == "refusal" {
+			mediaErr = resolution.refused()
+			cancelFetch()
+			return
+		}
+		multitrack, err = s.multitrackFrom(sourceID, resolution)
+		if err != nil {
+			mediaErr = err
+			cancelFetch()
+			return
+		}
+		if err := s.transferMedia(fetchCtx, sourceID, multitrack.Container.URL, multitrack.Container.Headers, offlineMaxBytes, &container, nil); err != nil {
+			mediaErr = err
+			cancelFetch()
+			return
+		}
+		if size := multitrack.Container.SizeBytes; size != nil && *size != uint64(container.Len()) {
+			mediaErr = fmt.Errorf("offline song has %d of %d bytes", container.Len(), *size)
+			cancelFetch()
+			return
+		}
+	}()
+
+	go func() {
+		defer wg.Done()
+		var err error
+		lyrics, err = s.Lyrics(fetchCtx, sourceID, trackID)
+		if err != nil {
+			lyricsErr = err
+			cancelFetch()
+		}
+	}()
+
+	if track.CoverURL != nil {
+		artwork = s.artwork.descriptor(*track.CoverURL)
+		wg.Add(1)
+		go func(coverURL string) {
+			defer wg.Done()
+			if _, _, err := s.artwork.Load(fetchCtx, coverURL); err != nil && fetchCtx.Err() == nil {
+				log.Printf("openkara: offline song has no cover: %v", err)
+			}
+		}(*track.CoverURL)
+	}
+
+	wg.Wait()
+	if mediaErr != nil || lyricsErr != nil {
+		if errors.Is(mediaErr, context.Canceled) && lyricsErr != nil && !errors.Is(lyricsErr, context.Canceled) {
+			return lyricsErr
+		}
+		if mediaErr != nil {
+			return mediaErr
+		}
+		return lyricsErr
+	}
+
+	song := offlineSong{
+		Track:         track,
+		Artwork:       artwork,
+		Stems:         multitrack.Stems,
+		DurationMS:    multitrack.Container.DurationMS,
+		ReportAfterMS: resolution.ReportAfterMS,
+		AddedAt:       time.Now(),
 	}
 
 	s.offline.mu.Lock()
@@ -802,8 +1027,9 @@ func (s *Service) fetchOffline(ctx context.Context, library *offlineLibrary, tra
 	}
 	library.index.Songs[trackID] = song
 	library.saveSeq++
+	s.scheduleDebouncedSaveLocked(library)
 	s.offline.mu.Unlock()
-	return s.saveLibraryLocked(library)
+	return nil
 }
 
 func (s *Service) offlineTrack(sourceID, trackID string) (model.StreamingTrack, bool) {
