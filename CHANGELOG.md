@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.36.0](https://github.com/thedavidweng/openkara/compare/v0.35.1...v0.36.0) (2026-12-31)
+
+
+### Features
+
+* **website:** add accessible mobile menu disclosure to SiteHeader ([#1018](https://github.com/thedavidweng/openkara/issues/1018)) ([064d68f](https://github.com/thedavidweng/openkara/commit/064d68f652d6041e1ece7277c2b565e53b805a00))
+
+
+### Bug Fixes
+
+* **phone:** route banner and pairing errors through mounted live-alert ([#1021](https://github.com/thedavidweng/openkara/issues/1021)) ([1e7012b](https://github.com/thedavidweng/openkara/commit/1e7012b6f75207ea08e4647d856e38c11ece27c9))
+* **phone:** unify slider sync helper and decouple label from value readout ([#1020](https://github.com/thedavidweng/openkara/issues/1020)) ([268bd21](https://github.com/thedavidweng/openkara/commit/268bd218833b1a3da4f803ac462aa878ad51f67f))
+* **separator:** validate WebGPU output and harden the ONNX Runtime binding ([#1024](https://github.com/thedavidweng/openkara/issues/1024)) ([4a8ec9a](https://github.com/thedavidweng/openkara/commit/4a8ec9a8efb77bf3160e3c5fbc608cf90feb5f6d))
+
+
+### Performance
+
+* **catalog:** parallelize offline downloads and coalesce index writes ([#1019](https://github.com/thedavidweng/openkara/issues/1019)) ([4553e47](https://github.com/thedavidweng/openkara/commit/4553e47e01e7826f67e5eff68ecbceee732e670d))
+* **itunes,ui:** deduplicate album artwork URLs and bound cover fetch concurrency ([#1023](https://github.com/thedavidweng/openkara/issues/1023)) ([efb426e](https://github.com/thedavidweng/openkara/commit/efb426ec40fc9643c183f4dcff4da28b7ddf3ab4))
+
 ## [0.35.1](https://github.com/thedavidweng/openkara/compare/v0.35.0...v0.35.1) (2026-12-31)
 
 
