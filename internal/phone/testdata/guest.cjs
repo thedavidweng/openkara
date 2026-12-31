@@ -313,12 +313,25 @@ async function main() {
     step = "hide controls offline";
     await context.setOffline(true);
     await page.locator("#banner").waitFor();
+    const offlineBannerOk = await page.evaluate(() => {
+      const banner = document.getElementById("banner");
+      const liveAlert = document.getElementById("live-alert");
+      const text = banner?.textContent?.trim() || "";
+      return !!text &&
+        !banner.hasAttribute("role") &&
+        liveAlert?.getAttribute("role") === "alert" &&
+        liveAlert.getAttribute("aria-live") === "assertive" &&
+        liveAlert.getAttribute("aria-atomic") === "true" &&
+        liveAlert.textContent === text;
+    });
+    if (!offlineBannerOk) throw Error();
     if (await page.locator("#play-pause:visible").count()) throw Error();
     await page.locator('[data-tab="queue"]').click();
     if (await page.locator("#queue-list button:visible").count()) throw Error();
     step = "restore controls online";
     await context.setOffline(false);
     await page.locator("#banner").waitFor({ state: "hidden", timeout: 9000 });
+    if (await page.evaluate(() => document.getElementById("banner").textContent !== "")) throw Error();
     await page.locator("#queue-list .item").first().locator("button.more:visible").waitFor();
     await page.locator('[data-tab="now"]').click();
     await page.locator("#play-pause").waitFor();
@@ -512,12 +525,38 @@ async function main() {
     await phone.locator("#connect-error").waitFor();
     const incompleteOk = await phone.evaluate(() => {
       const code = document.getElementById("code");
+      const error = document.getElementById("connect-error");
+      const icon = error?.querySelector('i[data-icon="alert"]');
+      const text = error?.querySelector("span")?.textContent?.trim() || "";
+      const liveAlert = document.getElementById("live-alert");
       return code.value === "12" &&
         code.getAttribute("aria-invalid") === "true" &&
         code.getAttribute("aria-describedby") === "connect-error" &&
+        !error.hasAttribute("role") &&
+        icon?.getAttribute("aria-hidden") === "true" &&
+        !!text &&
+        liveAlert?.textContent === text &&
         document.activeElement === code;
     });
     if (!incompleteOk) throw Error();
+    // Submitting the same invalid code again must clear and reinsert #live-alert.
+    const repeatObserved = phone.evaluate(() => new Promise((resolve) => {
+      const liveAlert = document.getElementById("live-alert");
+      const expected = document.getElementById("connect-error")?.querySelector("span")?.textContent?.trim() || "";
+      let sawClear = false;
+      const observer = new MutationObserver(() => {
+        if (liveAlert.textContent === "") {
+          sawClear = true;
+        } else if (sawClear && liveAlert.textContent === expected) {
+          observer.disconnect();
+          resolve(true);
+        }
+      });
+      observer.observe(liveAlert, { childList: true, characterData: true, subtree: true });
+      setTimeout(() => { observer.disconnect(); resolve(false); }, 1000);
+    }));
+    await phone.locator("#connect-submit").click();
+    if (!await repeatObserved) throw Error();
     const wrongCode = String((Number(code) + 1) % 10000).padStart(4, "0");
     await phone.locator("#code").fill("");
     await phone.locator("#code").pressSequentially(wrongCode);
@@ -540,9 +579,13 @@ async function main() {
     await phone.locator("#connect-error").waitFor();
     const wrongOk = await phone.evaluate(() => {
       const code = document.getElementById("code");
+      const text = document.getElementById("connect-error")?.querySelector("span")?.textContent?.trim() || "";
+      const liveAlert = document.getElementById("live-alert");
       return code.value === "" &&
         code.getAttribute("aria-invalid") === "true" &&
         code.getAttribute("aria-describedby") === "connect-error" &&
+        !!text &&
+        liveAlert?.textContent === text &&
         document.activeElement === code;
     });
     if (!wrongOk) throw Error();
