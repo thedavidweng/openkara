@@ -30,7 +30,7 @@ const (
 	BackendName       = "itunes"
 	credentialService = "openkara-itunes"
 	credentialAccount = "default"
-	localCacheTTL     = 15 * time.Second
+	localCacheTTL     = 5 * time.Minute
 	daapCacheTTL      = 5 * time.Minute
 	pageLimit         = 100
 )
@@ -112,27 +112,29 @@ type Source struct {
 	cloudPlaylistTracksProvider func(ctx context.Context, accountID string, containerID uint32) ([]uint32, error)
 	cloudTrackOpener            func(ctx context.Context, accountID string, cloudID uint32, format string) (nativemedia.Object, error)
 
-	mu              sync.Mutex
-	enabled         bool
-	local           *LocalLibrary
-	localLoaded     time.Time
-	localIndex      map[string]LocalTrack
-	localCloudIndex map[string]LocalTrack
-	localByFullMeta map[string]LocalTrack
-	localByTitleArt map[string]LocalTrack
-	daapTracks      []NativeCloudTrack
-	daapIndex       map[string]NativeCloudTrack
-	daapByFullMeta  map[string]NativeCloudTrack
-	daapByTitleArt  map[string]NativeCloudTrack
-	daapLoaded      time.Time
-	daapPlaylists   []resolvedDAAPPlaylist
-	daapPlLoaded    time.Time
-	daapForceNext   bool
-	artworkMiss     map[string]bool
-	cloud           *cloudSession
-	challenges      map[string]time.Time
-	devToken        string
-	devTokenExp     int64
+	mu                  sync.Mutex
+	enabled             bool
+	local               *LocalLibrary
+	localLoaded         time.Time
+	localIndex          map[string]LocalTrack
+	localCloudIndex     map[string]LocalTrack
+	localByFullMeta     map[string]LocalTrack
+	localByTitleArt     map[string]LocalTrack
+	daapTracks          []NativeCloudTrack
+	daapIndex           map[string]NativeCloudTrack
+	daapByFullMeta      map[string]NativeCloudTrack
+	daapByTitleArt      map[string]NativeCloudTrack
+	daapLoaded          time.Time
+	daapPlaylists       []resolvedDAAPPlaylist
+	daapPlLoaded        time.Time
+	daapTracksForceNext bool
+	daapPlForceNext     bool
+	flights             map[string]*itunesFlight
+	artworkMiss         map[string]bool
+	cloud               *cloudSession
+	challenges          map[string]time.Time
+	devToken            string
+	devTokenExp         int64
 }
 
 func New(opts Options) *Source {
@@ -191,6 +193,7 @@ func New(opts Options) *Source {
 		daapIndex:                   map[string]NativeCloudTrack{},
 		daapByFullMeta:              map[string]NativeCloudTrack{},
 		daapByTitleArt:              map[string]NativeCloudTrack{},
+		flights:                     map[string]*itunesFlight{},
 		artworkMiss:                 map[string]bool{},
 		challenges:                  map[string]time.Time{},
 	}
@@ -353,6 +356,35 @@ func (s *Source) currentCloudSession(ctx context.Context) *cloudSession {
 	}
 }
 
+type itunesFlight struct {
+	done chan struct{}
+	val  any
+	err  error
+}
+
+func (s *Source) singleflight(key string, fn func() (any, error)) (any, error) {
+	s.mu.Lock()
+	if s.flights == nil {
+		s.flights = map[string]*itunesFlight{}
+	}
+	if f, ok := s.flights[key]; ok {
+		s.mu.Unlock()
+		<-f.done
+		return f.val, f.err
+	}
+	f := &itunesFlight{done: make(chan struct{})}
+	s.flights[key] = f
+	s.mu.Unlock()
+
+	f.val, f.err = fn()
+
+	s.mu.Lock()
+	delete(s.flights, key)
+	s.mu.Unlock()
+	close(f.done)
+	return f.val, f.err
+}
+
 func (s *Source) Refresh(_ context.Context) error {
 	s.mu.Lock()
 	s.local = nil
@@ -360,7 +392,8 @@ func (s *Source) Refresh(_ context.Context) error {
 	s.daapLoaded = time.Time{}
 	s.daapPlLoaded = time.Time{}
 	s.daapPlaylists = nil
-	s.daapForceNext = true
+	s.daapTracksForceNext = true
+	s.daapPlForceNext = true
 	s.artworkMiss = map[string]bool{}
 	s.mu.Unlock()
 	return nil
@@ -385,7 +418,7 @@ func (s *Source) ensureNativeCloudTracks(ctx context.Context) []NativeCloudTrack
 		s.mu.Unlock()
 		return nil
 	}
-	force := s.daapForceNext
+	force := s.daapTracksForceNext
 	if !force && !s.daapLoaded.IsZero() && time.Since(s.daapLoaded) < daapCacheTTL {
 		out := s.daapTracks
 		s.mu.Unlock()
@@ -393,32 +426,48 @@ func (s *Source) ensureNativeCloudTracks(ctx context.Context) []NativeCloudTrack
 	}
 	s.mu.Unlock()
 
-	tracks, err := provider(ctx, force)
+	val, err := s.singleflight("daap-tracks", func() (any, error) {
+		s.mu.Lock()
+		force := s.daapTracksForceNext
+		if !force && !s.daapLoaded.IsZero() && time.Since(s.daapLoaded) < daapCacheTTL {
+			out := s.daapTracks
+			s.mu.Unlock()
+			return out, nil
+		}
+		s.mu.Unlock()
+
+		tracks, err := provider(ctx, force)
+		if err != nil {
+			return nil, err
+		}
+		idx := make(map[string]NativeCloudTrack, len(tracks))
+		byFull := make(map[string]NativeCloudTrack, len(tracks))
+		byTA := make(map[string]NativeCloudTrack, len(tracks))
+		for _, tr := range tracks {
+			idx[daapTrackKey(tr.AccountID, tr.CloudID)] = tr
+			fk := trackFullMetaKey(tr.Title, tr.Artist, tr.Album)
+			if _, exists := byFull[fk]; !exists {
+				byFull[fk] = tr
+			}
+			tk := trackTitleArtKey(tr.Title, tr.Artist)
+			if _, exists := byTA[tk]; !exists {
+				byTA[tk] = tr
+			}
+		}
+		s.mu.Lock()
+		s.daapTracks = tracks
+		s.daapIndex = idx
+		s.daapByFullMeta = byFull
+		s.daapByTitleArt = byTA
+		s.daapLoaded = time.Now()
+		s.daapTracksForceNext = false
+		s.mu.Unlock()
+		return tracks, nil
+	})
 	if err != nil {
 		return nil
 	}
-	idx := make(map[string]NativeCloudTrack, len(tracks))
-	byFull := make(map[string]NativeCloudTrack, len(tracks))
-	byTA := make(map[string]NativeCloudTrack, len(tracks))
-	for _, tr := range tracks {
-		idx[daapTrackKey(tr.AccountID, tr.CloudID)] = tr
-		fk := trackFullMetaKey(tr.Title, tr.Artist, tr.Album)
-		if _, exists := byFull[fk]; !exists {
-			byFull[fk] = tr
-		}
-		tk := trackTitleArtKey(tr.Title, tr.Artist)
-		if _, exists := byTA[tk]; !exists {
-			byTA[tk] = tr
-		}
-	}
-	s.mu.Lock()
-	s.daapTracks = tracks
-	s.daapIndex = idx
-	s.daapByFullMeta = byFull
-	s.daapByTitleArt = byTA
-	s.daapLoaded = time.Now()
-	s.daapForceNext = false
-	s.mu.Unlock()
+	tracks, _ := val.([]NativeCloudTrack)
 	return tracks
 }
 
@@ -430,7 +479,7 @@ func (s *Source) ensureNativeCloudPlaylists(ctx context.Context) []resolvedDAAPP
 		s.mu.Unlock()
 		return nil
 	}
-	force := s.daapForceNext
+	force := s.daapPlForceNext
 	if !force && !s.daapPlLoaded.IsZero() && time.Since(s.daapPlLoaded) < daapCacheTTL {
 		out := s.daapPlaylists
 		s.mu.Unlock()
@@ -438,73 +487,90 @@ func (s *Source) ensureNativeCloudPlaylists(ctx context.Context) []resolvedDAAPP
 	}
 	s.mu.Unlock()
 
-	tracks := s.ensureNativeCloudTracks(ctx)
-	if len(tracks) == 0 {
+	val, err := s.singleflight("daap-playlists", func() (any, error) {
+		s.mu.Lock()
+		force := s.daapPlForceNext
+		if !force && !s.daapPlLoaded.IsZero() && time.Since(s.daapPlLoaded) < daapCacheTTL {
+			out := s.daapPlaylists
+			s.mu.Unlock()
+			return out, nil
+		}
+		s.mu.Unlock()
+
+		tracks := s.ensureNativeCloudTracks(ctx)
+		if len(tracks) == 0 {
+			return []resolvedDAAPPlaylist(nil), nil
+		}
+		pls, err := plProvider(ctx, force)
+		if err != nil || len(pls) == 0 {
+			return []resolvedDAAPPlaylist(nil), err
+		}
+
+		s.mu.Lock()
+		idx := s.daapIndex
+		prevByID := make(map[string]resolvedDAAPPlaylist, len(s.daapPlaylists))
+		for _, prev := range s.daapPlaylists {
+			prevByID[daapPlaylistID(prev.playlist.AccountID, prev.playlist.ContainerID)] = prev
+		}
+		s.mu.Unlock()
+
+		results := make([]resolvedDAAPPlaylist, len(pls))
+		failed := make([]bool, len(pls))
+		sem := make(chan struct{}, 8)
+		var wg sync.WaitGroup
+		for i, pl := range pls {
+			wg.Add(1)
+			go func(pos int, p NativeCloudPlaylist) {
+				defer wg.Done()
+				sem <- struct{}{}
+				defer func() { <-sem }()
+				ids, err := itemsProvider(ctx, p.AccountID, p.ContainerID)
+				if err != nil {
+					failed[pos] = true
+					if prev, ok := prevByID[daapPlaylistID(p.AccountID, p.ContainerID)]; ok {
+						results[pos] = prev
+					}
+					return
+				}
+				if len(ids) == 0 {
+					return
+				}
+				resolved := make([]NativeCloudTrack, 0, len(ids))
+				for _, cid := range ids {
+					if tr, ok := idx[daapTrackKey(p.AccountID, cid)]; ok {
+						resolved = append(resolved, tr)
+					}
+				}
+				if len(resolved) > 0 {
+					results[pos] = resolvedDAAPPlaylist{playlist: p, tracks: resolved}
+				}
+			}(i, pl)
+		}
+		wg.Wait()
+
+		anyFailed := false
+		out := make([]resolvedDAAPPlaylist, 0, len(results))
+		for i, r := range results {
+			if failed[i] {
+				anyFailed = true
+			}
+			if len(r.tracks) > 0 {
+				out = append(out, r)
+			}
+		}
+		s.mu.Lock()
+		s.daapPlaylists = out
+		s.daapPlForceNext = false
+		if !anyFailed {
+			s.daapPlLoaded = time.Now()
+		}
+		s.mu.Unlock()
+		return out, nil
+	})
+	if err != nil {
 		return nil
 	}
-	pls, err := plProvider(ctx, force)
-	if err != nil || len(pls) == 0 {
-		return nil
-	}
-
-	s.mu.Lock()
-	idx := s.daapIndex
-	prevByID := make(map[string]resolvedDAAPPlaylist, len(s.daapPlaylists))
-	for _, prev := range s.daapPlaylists {
-		prevByID[daapPlaylistID(prev.playlist.AccountID, prev.playlist.ContainerID)] = prev
-	}
-	s.mu.Unlock()
-
-	results := make([]resolvedDAAPPlaylist, len(pls))
-	failed := make([]bool, len(pls))
-	sem := make(chan struct{}, 6)
-	var wg sync.WaitGroup
-	for i, pl := range pls {
-		wg.Add(1)
-		go func(pos int, p NativeCloudPlaylist) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			ids, err := itemsProvider(ctx, p.AccountID, p.ContainerID)
-			if err != nil {
-				failed[pos] = true
-				if prev, ok := prevByID[daapPlaylistID(p.AccountID, p.ContainerID)]; ok {
-					results[pos] = prev
-				}
-				return
-			}
-			if len(ids) == 0 {
-				return
-			}
-			resolved := make([]NativeCloudTrack, 0, len(ids))
-			for _, cid := range ids {
-				if tr, ok := idx[daapTrackKey(p.AccountID, cid)]; ok {
-					resolved = append(resolved, tr)
-				}
-			}
-			if len(resolved) > 0 {
-				results[pos] = resolvedDAAPPlaylist{playlist: p, tracks: resolved}
-			}
-		}(i, pl)
-	}
-	wg.Wait()
-
-	anyFailed := false
-	out := make([]resolvedDAAPPlaylist, 0, len(results))
-	for i, r := range results {
-		if failed[i] {
-			anyFailed = true
-		}
-		if len(r.tracks) > 0 {
-			out = append(out, r)
-		}
-	}
-	s.mu.Lock()
-	s.daapPlaylists = out
-	if !anyFailed {
-		s.daapPlLoaded = time.Now()
-	}
-	s.mu.Unlock()
+	out, _ := val.([]resolvedDAAPPlaylist)
 	return out
 }
 
@@ -695,47 +761,61 @@ func (s *Source) ensureLocalLibrary(ctx context.Context) (*LocalLibrary, error) 
 	}
 	s.mu.Unlock()
 
-	customPath := ""
-	if s.cfg != nil {
-		c := s.cfg.Config()
-		if c.ITunesLibraryPath != nil {
-			customPath = *c.ITunesLibraryPath
+	val, err := s.singleflight("local-lib", func() (any, error) {
+		s.mu.Lock()
+		if s.local != nil && time.Since(s.localLoaded) < localCacheTTL {
+			lib := s.local
+			s.mu.Unlock()
+			return lib, nil
 		}
-	}
-	lib, err := loadLocalLibrary(ctx, customPath)
+		s.mu.Unlock()
+
+		customPath := ""
+		if s.cfg != nil {
+			c := s.cfg.Config()
+			if c.ITunesLibraryPath != nil {
+				customPath = *c.ITunesLibraryPath
+			}
+		}
+		lib, err := loadLocalLibrary(ctx, customPath)
+		if err != nil {
+			return nil, err
+		}
+		if lib == nil {
+			lib = &LocalLibrary{}
+		}
+		idx := make(map[string]LocalTrack, len(lib.Tracks))
+		byFull := make(map[string]LocalTrack, len(lib.Tracks))
+		byTA := make(map[string]LocalTrack, len(lib.Tracks))
+		for _, tr := range lib.Tracks {
+			idx[tr.ID] = tr
+			fk := trackFullMetaKey(tr.Title, tr.Artist, tr.Album)
+			if _, exists := byFull[fk]; !exists {
+				byFull[fk] = tr
+			}
+			tk := trackTitleArtKey(tr.Title, tr.Artist)
+			if _, exists := byTA[tk]; !exists {
+				byTA[tk] = tr
+			}
+		}
+		cloudIdx := make(map[string]LocalTrack, len(lib.CloudItems))
+		for _, tr := range lib.CloudItems {
+			cloudIdx[tr.ID] = tr
+		}
+		s.mu.Lock()
+		s.local = lib
+		s.localIndex = idx
+		s.localCloudIndex = cloudIdx
+		s.localByFullMeta = byFull
+		s.localByTitleArt = byTA
+		s.localLoaded = time.Now()
+		s.mu.Unlock()
+		return lib, nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	if lib == nil {
-		lib = &LocalLibrary{}
-	}
-	idx := make(map[string]LocalTrack, len(lib.Tracks))
-	byFull := make(map[string]LocalTrack, len(lib.Tracks))
-	byTA := make(map[string]LocalTrack, len(lib.Tracks))
-	for _, tr := range lib.Tracks {
-		idx[tr.ID] = tr
-		fk := trackFullMetaKey(tr.Title, tr.Artist, tr.Album)
-		if _, exists := byFull[fk]; !exists {
-			byFull[fk] = tr
-		}
-		tk := trackTitleArtKey(tr.Title, tr.Artist)
-		if _, exists := byTA[tk]; !exists {
-			byTA[tk] = tr
-		}
-	}
-	cloudIdx := make(map[string]LocalTrack, len(lib.CloudItems))
-	for _, tr := range lib.CloudItems {
-		cloudIdx[tr.ID] = tr
-	}
-	s.mu.Lock()
-	s.local = lib
-	s.localIndex = idx
-	s.localCloudIndex = cloudIdx
-	s.localByFullMeta = byFull
-	s.localByTitleArt = byTA
-	s.localLoaded = time.Now()
-	s.mu.Unlock()
-	return lib, nil
+	return val.(*LocalLibrary), nil
 }
 
 // findLocalMatch returns an unencrypted local iTunes file matching the given

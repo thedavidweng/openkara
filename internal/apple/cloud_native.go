@@ -6,15 +6,21 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
+	amcore "github.com/SyngUp/amcore-hiro-go"
 	"github.com/SyngUp/amcore-hiro-go/account"
 	"github.com/SyngUp/amcore-hiro-go/cloudlibrary"
 	"github.com/thedavidweng/openkara/internal/model"
@@ -22,17 +28,263 @@ import (
 )
 
 const (
-	cloudLibraryCacheTTL          = 5 * time.Minute
+	cloudCacheVersion             = 1
+	cloudLibraryCacheTTL          = 30 * time.Minute
+	cloudStaleMaxAge              = 24 * time.Hour
+	cloudUnavailableTTL           = 15 * time.Minute
+	daapSessionCacheTTL           = 10 * time.Minute
+	cloudCacheSaveDebounce        = 150 * time.Millisecond
 	defaultMusicLibraryRedownload = "https://downloaddispatch.itunes.apple.com/r/musicLibrary"
 	cloudProbeBytes               = 64 * 1024
 )
 
+type cachedDAAPSession struct {
+	sessionID uint32
+	revision  uint32
+	loaded    time.Time
+}
+
+type inFlightCall struct {
+	done chan struct{}
+	val  any
+	err  error
+}
+
 type cloudLibraryCacheEntry struct {
-	tracks     []CloudTrack
-	playlists  []CloudPlaylist
-	plTrackIDs map[uint32][]uint32
-	loaded     time.Time
-	plLoaded   time.Time
+	diskLoaded       bool
+	tracks           []CloudTrack
+	playlists        []CloudPlaylist
+	plTrackIDs       map[uint32][]uint32
+	loaded           time.Time
+	plLoaded         time.Time
+	unavailableUntil time.Time
+	refreshingTracks bool
+	refreshingPls    bool
+}
+
+type cloudLibraryDiskSnapshot struct {
+	Version          int                 `json:"version"`
+	Tracks           []CloudTrack        `json:"tracks,omitempty"`
+	Playlists        []CloudPlaylist     `json:"playlists,omitempty"`
+	PlaylistTrackIDs map[uint32][]uint32 `json:"playlist_track_ids,omitempty"`
+	LoadedAt         time.Time           `json:"loaded_at,omitempty"`
+	PlaylistsAt      time.Time           `json:"playlists_at,omitempty"`
+	UnavailableUntil time.Time           `json:"unavailable_until,omitempty"`
+}
+
+func (p *Provider) cloudCacheFilePath(accountID string) string {
+	if p.cacheDir == "" || accountID == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(accountID))
+	return filepath.Join(p.cacheDir, "cloud-library-"+hex.EncodeToString(sum[:8])+".json.gz")
+}
+
+func (p *Provider) ensureCloudCacheLoaded(accountID string) cloudLibraryCacheEntry {
+	p.mu.Lock()
+	entry, ok := p.cloudCache[accountID]
+	if ok && entry.diskLoaded {
+		p.mu.Unlock()
+		return entry
+	}
+	p.mu.Unlock()
+
+	var disk cloudLibraryDiskSnapshot
+	var loadedFromDisk bool
+	if path := p.cloudCacheFilePath(accountID); path != "" {
+		if raw, err := os.ReadFile(path); err == nil && len(raw) > 0 {
+			if gr, gerr := gzip.NewReader(bytes.NewReader(raw)); gerr == nil {
+				if derr := json.NewDecoder(gr).Decode(&disk); derr == nil && disk.Version == cloudCacheVersion {
+					loadedFromDisk = true
+				}
+				_ = gr.Close()
+			}
+		}
+	}
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.cloudCache == nil {
+		p.cloudCache = map[string]cloudLibraryCacheEntry{}
+	}
+	cur := p.cloudCache[accountID]
+	if !cur.diskLoaded {
+		cur.diskLoaded = true
+		if loadedFromDisk {
+			if cur.loaded.IsZero() && !disk.LoadedAt.IsZero() {
+				cur.tracks = disk.Tracks
+				cur.loaded = disk.LoadedAt
+			}
+			if cur.plLoaded.IsZero() && !disk.PlaylistsAt.IsZero() {
+				cur.playlists = disk.Playlists
+				cur.plLoaded = disk.PlaylistsAt
+				if len(disk.PlaylistTrackIDs) > 0 {
+					cur.plTrackIDs = disk.PlaylistTrackIDs
+				}
+			}
+			if cur.unavailableUntil.IsZero() && time.Now().Before(disk.UnavailableUntil) {
+				cur.unavailableUntil = disk.UnavailableUntil
+			}
+		}
+		p.cloudCache[accountID] = cur
+	}
+	return cur
+}
+
+func (p *Provider) scheduleCloudCacheSaveLocked(accountID string) {
+	if p.closed || p.cacheDir == "" || accountID == "" {
+		return
+	}
+	if p.cloudDirty == nil {
+		p.cloudDirty = map[string]bool{}
+	}
+	p.cloudDirty[accountID] = true
+	if p.cloudSaveTimers == nil {
+		p.cloudSaveTimers = map[string]*time.Timer{}
+	}
+	if t, ok := p.cloudSaveTimers[accountID]; ok {
+		t.Reset(cloudCacheSaveDebounce)
+		return
+	}
+	p.cloudSaveTimers[accountID] = time.AfterFunc(cloudCacheSaveDebounce, func() {
+		p.writeCloudCache(accountID)
+	})
+}
+
+func (p *Provider) writeCloudCache(accountID string) {
+	path := p.cloudCacheFilePath(accountID)
+	if path == "" {
+		return
+	}
+	p.mu.Lock()
+	entry, ok := p.cloudCache[accountID]
+	delete(p.cloudDirty, accountID)
+	if t, exists := p.cloudSaveTimers[accountID]; exists {
+		t.Stop()
+		delete(p.cloudSaveTimers, accountID)
+	}
+	if !ok {
+		p.mu.Unlock()
+		return
+	}
+	snap := cloudLibraryDiskSnapshot{
+		Version:          cloudCacheVersion,
+		Tracks:           append([]CloudTrack(nil), entry.tracks...),
+		Playlists:        append([]CloudPlaylist(nil), entry.playlists...),
+		LoadedAt:         entry.loaded,
+		PlaylistsAt:      entry.plLoaded,
+		UnavailableUntil: entry.unavailableUntil,
+	}
+	if len(entry.plTrackIDs) > 0 {
+		snap.PlaylistTrackIDs = make(map[uint32][]uint32, len(entry.plTrackIDs))
+		for k, ids := range entry.plTrackIDs {
+			cp := make([]uint32, len(ids))
+			copy(cp, ids)
+			snap.PlaylistTrackIDs[k] = cp
+		}
+	}
+	p.mu.Unlock()
+
+	var buf bytes.Buffer
+	gw := gzip.NewWriter(&buf)
+	if err := json.NewEncoder(gw).Encode(snap); err != nil {
+		_ = gw.Close()
+		return
+	}
+	if err := gw.Close(); err != nil {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), "cloud-library-*.tmp")
+	if err != nil {
+		return
+	}
+	tmpPath := tmp.Name()
+	if _, err := tmp.Write(buf.Bytes()); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		_ = os.Remove(tmpPath)
+	}
+}
+
+func (p *Provider) flushCloudCaches() {
+	p.mu.Lock()
+	var dirty []string
+	for id := range p.cloudDirty {
+		dirty = append(dirty, id)
+	}
+	for id, t := range p.cloudSaveTimers {
+		t.Stop()
+		delete(p.cloudSaveTimers, id)
+	}
+	p.mu.Unlock()
+	for _, id := range dirty {
+		p.writeCloudCache(id)
+	}
+}
+
+func (p *Provider) clearCloudCache(accountID string) {
+	p.mu.Lock()
+	delete(p.cloudCache, accountID)
+	delete(p.cloudDirty, accountID)
+	delete(p.daapSessions, accountID)
+	if t, ok := p.cloudSaveTimers[accountID]; ok {
+		t.Stop()
+		delete(p.cloudSaveTimers, accountID)
+	}
+	p.mu.Unlock()
+	if path := p.cloudCacheFilePath(accountID); path != "" {
+		_ = os.Remove(path)
+	}
+}
+
+func (p *Provider) singleflight(key string, fn func() (any, error)) (any, error) {
+	p.mu.Lock()
+	if p.flights == nil {
+		p.flights = map[string]*inFlightCall{}
+	}
+	if call, ok := p.flights[key]; ok {
+		p.mu.Unlock()
+		<-call.done
+		return call.val, call.err
+	}
+	call := &inFlightCall{done: make(chan struct{})}
+	p.flights[key] = call
+	p.mu.Unlock()
+
+	call.val, call.err = fn()
+
+	p.mu.Lock()
+	delete(p.flights, key)
+	p.mu.Unlock()
+	close(call.done)
+	return call.val, call.err
+}
+
+func isCloudLibraryUnavailableErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	var protoErr *cloudlibrary.ProtocolError
+	if errors.As(err, &protoErr) {
+		return protoErr.HTTPStatus == http.StatusForbidden || protoErr.HTTPStatus == http.StatusUnauthorized || protoErr.HTTPStatus == http.StatusNotFound
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "http 403") || strings.Contains(msg, "http 401")
 }
 
 // CloudLibraryTracks lists songs from an account's iTunes / iCloud Music
@@ -55,65 +307,141 @@ func (p *Provider) CloudLibraryTracks(ctx context.Context, selector string, forc
 		return nil, err
 	}
 	cacheKey := info.ID
+	entry := p.ensureCloudCacheLoaded(cacheKey)
 
 	if !forceRefresh {
-		p.mu.Lock()
-		entry, ok := p.cloudCache[cacheKey]
-		p.mu.Unlock()
-		if ok && time.Since(entry.loaded) < cloudLibraryCacheTTL {
-			out := make([]CloudTrack, len(entry.tracks))
-			copy(out, entry.tracks)
-			return out, nil
+		if !entry.unavailableUntil.IsZero() && time.Now().Before(entry.unavailableUntil) {
+			return nil, nil
+		}
+		if !entry.loaded.IsZero() {
+			age := time.Since(entry.loaded)
+			if age < cloudLibraryCacheTTL {
+				out := make([]CloudTrack, len(entry.tracks))
+				copy(out, entry.tracks)
+				return out, nil
+			}
+			if age < cloudStaleMaxAge {
+				p.triggerBackgroundTracksRefresh(cacheKey)
+				out := make([]CloudTrack, len(entry.tracks))
+				copy(out, entry.tracks)
+				return out, nil
+			}
 		}
 	}
 
-	cl, err := cli.CloudLibrary()
-	if err != nil {
-		return nil, err
-	}
-	items, _, err := cl.ListTracks(ctx)
-	if err != nil {
-		return nil, err
-	}
+	return p.fetchCloudLibraryTracks(ctx, cli, info, forceRefresh)
+}
 
-	tracks := make([]CloudTrack, 0, len(items))
-	for _, it := range items {
-		if strings.TrimSpace(it.Title) == "" || it.CloudID == 0 {
-			continue
-		}
-		tracks = append(tracks, CloudTrack{
-			AccountID:   info.ID,
-			AccountName: info.Name,
-			Region:      strings.ToLower(info.Region),
-			CloudID:     it.CloudID,
-			UniversalID: it.UniversalID,
-			Title:       strings.TrimSpace(it.Title),
-			Artist:      strings.TrimSpace(it.Artist),
-			Album:       strings.TrimSpace(it.Album),
-			Year:        it.Year,
-			DurationMS:  it.DurationMS,
-			FileSize:    it.FileSize,
-			Format:      strings.ToLower(strings.TrimSpace(it.Format)),
-			BitRateKbps: it.BitRateKbps,
-			MatchStatus: it.MatchStatus,
-			Available:   it.Available,
-		})
-	}
-
+func (p *Provider) triggerBackgroundTracksRefresh(accountID string) {
 	p.mu.Lock()
-	if p.cloudCache == nil {
-		p.cloudCache = map[string]cloudLibraryCacheEntry{}
+	if p.closed {
+		p.mu.Unlock()
+		return
 	}
-	entry := p.cloudCache[cacheKey]
-	entry.tracks = tracks
-	entry.loaded = time.Now()
-	if forceRefresh {
-		entry.plTrackIDs = nil
-		entry.plLoaded = time.Time{}
+	entry := p.cloudCache[accountID]
+	if entry.refreshingTracks {
+		p.mu.Unlock()
+		return
 	}
-	p.cloudCache[cacheKey] = entry
+	entry.refreshingTracks = true
+	p.cloudCache[accountID] = entry
 	p.mu.Unlock()
 
+	go func() {
+		defer func() {
+			p.mu.Lock()
+			if e, ok := p.cloudCache[accountID]; ok {
+				e.refreshingTracks = false
+				p.cloudCache[accountID] = e
+			}
+			p.mu.Unlock()
+		}()
+		cli, info, err := p.client.Manager().Account(accountID)
+		if err != nil {
+			return
+		}
+		bgCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		_, _ = p.fetchCloudLibraryTracks(bgCtx, cli, info, false)
+	}()
+}
+
+func (p *Provider) fetchCloudLibraryTracks(ctx context.Context, cli *amcore.Client, info amcore.AccountInfo, forceRefresh bool) ([]CloudTrack, error) {
+	cacheKey := info.ID
+	val, err := p.singleflight("tracks:"+cacheKey, func() (any, error) {
+		cl, err := cli.CloudLibrary()
+		if err != nil {
+			return nil, err
+		}
+		items, rev, err := cl.ListTracks(ctx)
+		if err != nil {
+			if isCloudLibraryUnavailableErr(err) {
+				p.mu.Lock()
+				if p.cloudCache == nil {
+					p.cloudCache = map[string]cloudLibraryCacheEntry{}
+				}
+				entry := p.cloudCache[cacheKey]
+				entry.diskLoaded = true
+				entry.unavailableUntil = time.Now().Add(cloudUnavailableTTL)
+				p.cloudCache[cacheKey] = entry
+				p.scheduleCloudCacheSaveLocked(cacheKey)
+				p.mu.Unlock()
+			}
+			return nil, err
+		}
+
+		tracks := make([]CloudTrack, 0, len(items))
+		for _, it := range items {
+			if strings.TrimSpace(it.Title) == "" || it.CloudID == 0 {
+				continue
+			}
+			tracks = append(tracks, CloudTrack{
+				AccountID:   info.ID,
+				AccountName: info.Name,
+				Region:      strings.ToLower(info.Region),
+				CloudID:     it.CloudID,
+				UniversalID: it.UniversalID,
+				Title:       strings.TrimSpace(it.Title),
+				Artist:      strings.TrimSpace(it.Artist),
+				Album:       strings.TrimSpace(it.Album),
+				Year:        it.Year,
+				DurationMS:  it.DurationMS,
+				FileSize:    it.FileSize,
+				Format:      strings.ToLower(strings.TrimSpace(it.Format)),
+				BitRateKbps: it.BitRateKbps,
+				MatchStatus: it.MatchStatus,
+				Available:   it.Available,
+			})
+		}
+
+		p.mu.Lock()
+		if p.cloudCache == nil {
+			p.cloudCache = map[string]cloudLibraryCacheEntry{}
+		}
+		entry := p.cloudCache[cacheKey]
+		entry.diskLoaded = true
+		entry.tracks = tracks
+		entry.loaded = time.Now()
+		entry.unavailableUntil = time.Time{}
+		if forceRefresh {
+			entry.plTrackIDs = nil
+			entry.plLoaded = time.Time{}
+		}
+		p.cloudCache[cacheKey] = entry
+		if rev != 0 {
+			if sess, ok := p.daapSessions[cacheKey]; ok && rev > sess.revision {
+				sess.revision = rev
+				p.daapSessions[cacheKey] = sess
+			}
+		}
+		p.scheduleCloudCacheSaveLocked(cacheKey)
+		p.mu.Unlock()
+		return tracks, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	tracks, _ := val.([]CloudTrack)
 	out := make([]CloudTrack, len(tracks))
 	copy(out, tracks)
 	return out, nil
@@ -169,6 +497,50 @@ func daapGunzip(hdr http.Header, raw []byte) ([]byte, error) {
 	return raw, nil
 }
 
+func (p *Provider) ensureDAAPSession(ctx context.Context, cli *amcore.Client, accountID string, force bool) (cachedDAAPSession, error) {
+	if !force {
+		p.mu.Lock()
+		sess, ok := p.daapSessions[accountID]
+		p.mu.Unlock()
+		if ok && sess.sessionID != 0 && time.Since(sess.loaded) < daapSessionCacheTTL {
+			return sess, nil
+		}
+	}
+	val, err := p.singleflight("daap-session:"+accountID, func() (any, error) {
+		cl, err := cli.CloudLibrary()
+		if err != nil {
+			return nil, err
+		}
+		store := cli.StoreClient()
+		if store == nil {
+			return nil, errors.New("apple: store client unavailable")
+		}
+		if _, err := store.EnsureSAP(ctx); err != nil {
+			return nil, err
+		}
+		info, err := cl.DAAPSession(ctx)
+		if err != nil {
+			return nil, err
+		}
+		sess := cachedDAAPSession{
+			sessionID: info.SessionID,
+			revision:  info.Revision,
+			loaded:    time.Now(),
+		}
+		p.mu.Lock()
+		if p.daapSessions == nil {
+			p.daapSessions = map[string]cachedDAAPSession{}
+		}
+		p.daapSessions[accountID] = sess
+		p.mu.Unlock()
+		return sess, nil
+	})
+	if err != nil {
+		return cachedDAAPSession{}, err
+	}
+	return val.(cachedDAAPSession), nil
+}
+
 func (p *Provider) daapPost(ctx context.Context, selector, path string, formBody string) (map[string][]byte, string, string, error) {
 	if err := p.checkOpen(); err != nil {
 		return nil, "", "", err
@@ -185,24 +557,9 @@ func (p *Provider) daapPost(ctx context.Context, selector, path string, formBody
 	if err != nil {
 		return nil, "", "", err
 	}
-	cl, err := cli.CloudLibrary()
-	if err != nil {
-		return nil, "", "", err
-	}
-	daapInfo, err := cl.DAAPSession(ctx)
-	if err != nil {
-		return nil, "", "", err
-	}
 	store := cli.StoreClient()
 	if store == nil {
 		return nil, "", "", errors.New("apple: store client unavailable")
-	}
-	if _, err := store.EnsureSAP(ctx); err != nil {
-		return nil, "", "", err
-	}
-	body := fmt.Sprintf("session-id=%d&revision-number=%d", daapInfo.SessionID, daapInfo.Revision)
-	if formBody != "" {
-		body += "&" + formBody
 	}
 	headers := map[string]string{
 		"Client-Cloud-DAAP-Version":     cloudlibrary.DefaultDAAPCloudVersion,
@@ -214,11 +571,32 @@ func (p *Provider) daapPost(ctx context.Context, selector, path string, formBody
 		"Content-Type":                  "application/x-www-form-urlencoded",
 	}
 	target := strings.TrimRight(cloudlibrary.DefaultDAAPBase, "/") + "/WebObjects/MZDaap.woa/daap/" + strings.TrimLeft(path, "/")
-	status, hdr, raw, err := store.RequestWithOptions(ctx, cli.Session(), http.MethodPost, target, headers, []byte(body), account.RequestOptions{NoSign: false})
-	if err != nil {
-		return nil, "", "", err
-	}
-	if status != http.StatusOK {
+
+	var hdr http.Header
+	var raw []byte
+	for attempt := range 2 {
+		sess, err := p.ensureDAAPSession(ctx, cli, info.ID, attempt > 0)
+		if err != nil {
+			return nil, "", "", err
+		}
+		body := fmt.Sprintf("session-id=%d&revision-number=%d", sess.sessionID, sess.revision)
+		if formBody != "" {
+			body += "&" + formBody
+		}
+		status, respHdr, respRaw, err := store.RequestWithOptions(ctx, cli.Session(), http.MethodPost, target, headers, []byte(body), account.RequestOptions{NoSign: false})
+		if err != nil {
+			return nil, "", "", err
+		}
+		if status == http.StatusOK {
+			hdr, raw = respHdr, respRaw
+			break
+		}
+		if attempt == 0 {
+			p.mu.Lock()
+			delete(p.daapSessions, info.ID)
+			p.mu.Unlock()
+			continue
+		}
 		return nil, "", "", fmt.Errorf("apple: MZDaap %s returned HTTP %d", path, status)
 	}
 	decoded, err := daapGunzip(hdr, raw)
@@ -255,69 +633,139 @@ func (p *Provider) CloudLibraryPlaylists(ctx context.Context, selector string, f
 		return nil, err
 	}
 	cacheKey := info.ID
+	entry := p.ensureCloudCacheLoaded(cacheKey)
 	if !forceRefresh {
-		p.mu.Lock()
-		entry, ok := p.cloudCache[cacheKey]
-		p.mu.Unlock()
-		if ok && !entry.plLoaded.IsZero() && time.Since(entry.plLoaded) < cloudLibraryCacheTTL {
-			out := make([]CloudPlaylist, len(entry.playlists))
-			copy(out, entry.playlists)
-			return out, nil
+		if !entry.unavailableUntil.IsZero() && time.Now().Before(entry.unavailableUntil) {
+			return nil, nil
+		}
+		if !entry.plLoaded.IsZero() {
+			age := time.Since(entry.plLoaded)
+			if age < cloudLibraryCacheTTL {
+				out := make([]CloudPlaylist, len(entry.playlists))
+				copy(out, entry.playlists)
+				return out, nil
+			}
+			if age < cloudStaleMaxAge {
+				p.triggerBackgroundPlaylistsRefresh(cacheKey)
+				out := make([]CloudPlaylist, len(entry.playlists))
+				copy(out, entry.playlists)
+				return out, nil
+			}
 		}
 	}
 
-	fields, accID, accName, err := p.daapPost(ctx, selector, "databases/1/containers", "meta=all")
+	return p.fetchCloudLibraryPlaylists(ctx, cacheKey, forceRefresh)
+}
+
+func (p *Provider) triggerBackgroundPlaylistsRefresh(accountID string) {
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return
+	}
+	entry := p.cloudCache[accountID]
+	if entry.refreshingPls {
+		p.mu.Unlock()
+		return
+	}
+	entry.refreshingPls = true
+	p.cloudCache[accountID] = entry
+	p.mu.Unlock()
+
+	go func() {
+		defer func() {
+			p.mu.Lock()
+			if e, ok := p.cloudCache[accountID]; ok {
+				e.refreshingPls = false
+				p.cloudCache[accountID] = e
+			}
+			p.mu.Unlock()
+		}()
+		bgCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		_, _ = p.fetchCloudLibraryPlaylists(bgCtx, accountID, false)
+	}()
+}
+
+func (p *Provider) fetchCloudLibraryPlaylists(ctx context.Context, cacheKey string, forceRefresh bool) ([]CloudPlaylist, error) {
+	if forceRefresh {
+		p.mu.Lock()
+		delete(p.daapSessions, cacheKey)
+		p.mu.Unlock()
+	}
+	val, err := p.singleflight("playlists:"+cacheKey, func() (any, error) {
+		fields, accID, accName, err := p.daapPost(ctx, cacheKey, "databases/1/containers", "meta=all")
+		if err != nil {
+			if isCloudLibraryUnavailableErr(err) {
+				p.mu.Lock()
+				if p.cloudCache == nil {
+					p.cloudCache = map[string]cloudLibraryCacheEntry{}
+				}
+				entry := p.cloudCache[cacheKey]
+				entry.diskLoaded = true
+				entry.unavailableUntil = time.Now().Add(cloudUnavailableTTL)
+				p.cloudCache[cacheKey] = entry
+				p.scheduleCloudCacheSaveLocked(cacheKey)
+				p.mu.Unlock()
+			}
+			return nil, err
+		}
+		var playlists []CloudPlaylist
+		for mlcl := fields["mlcl"]; len(mlcl) > 0; {
+			tag, itemRaw, rest, err := dmapNextTag(mlcl)
+			if err != nil || tag != "mlit" {
+				break
+			}
+			mlcl = rest
+			item, err := dmapFields(itemRaw)
+			if err != nil {
+				continue
+			}
+			id := dmapU32(item["miid"])
+			name := strings.TrimSpace(string(item["minm"]))
+			count := dmapU32(item["mimc"])
+			isBase := dmapU8(item["abpl"]) != 0
+			isFolder := dmapU8(item["aeFP"]) != 0 || dmapU8(item["mhcq"]) != 0 || dmapU32(item["aePP"]) != 0
+			special := dmapU8(item["aePS"])
+			isSmart := dmapU8(item["aeSP"]) != 0
+			if id == 0 || name == "" || isBase || isFolder {
+				continue
+			}
+			// Skip non-music system playlists (Movies, TV Shows, Podcasts, Books, etc.)
+			// while keeping user playlists (0), Purchases (16), and Favourite/Loved Songs (52).
+			if special != 0 && special != 16 && special != 52 && special != 6 {
+				continue
+			}
+			playlists = append(playlists, CloudPlaylist{
+				AccountID:   accID,
+				AccountName: accName,
+				ContainerID: id,
+				Name:        name,
+				TrackCount:  count,
+				Smart:       isSmart,
+				SpecialKind: special,
+			})
+		}
+
+		p.mu.Lock()
+		if p.cloudCache == nil {
+			p.cloudCache = map[string]cloudLibraryCacheEntry{}
+		}
+		entry := p.cloudCache[cacheKey]
+		entry.diskLoaded = true
+		entry.playlists = playlists
+		entry.plLoaded = time.Now()
+		entry.plTrackIDs = nil
+		entry.unavailableUntil = time.Time{}
+		p.cloudCache[cacheKey] = entry
+		p.scheduleCloudCacheSaveLocked(cacheKey)
+		p.mu.Unlock()
+		return playlists, nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	var playlists []CloudPlaylist
-	for mlcl := fields["mlcl"]; len(mlcl) > 0; {
-		tag, itemRaw, rest, err := dmapNextTag(mlcl)
-		if err != nil || tag != "mlit" {
-			break
-		}
-		mlcl = rest
-		item, err := dmapFields(itemRaw)
-		if err != nil {
-			continue
-		}
-		id := dmapU32(item["miid"])
-		name := strings.TrimSpace(string(item["minm"]))
-		count := dmapU32(item["mimc"])
-		isBase := dmapU8(item["abpl"]) != 0
-		isFolder := dmapU8(item["aeFP"]) != 0 || dmapU8(item["mhcq"]) != 0 || dmapU32(item["aePP"]) != 0
-		special := dmapU8(item["aePS"])
-		isSmart := dmapU8(item["aeSP"]) != 0
-		if id == 0 || name == "" || isBase || isFolder {
-			continue
-		}
-		// Skip non-music system playlists (Movies, TV Shows, Podcasts, Books, etc.)
-		// while keeping user playlists (0), Purchases (16), and Favourite/Loved Songs (52).
-		if special != 0 && special != 16 && special != 52 && special != 6 {
-			continue
-		}
-		playlists = append(playlists, CloudPlaylist{
-			AccountID:   accID,
-			AccountName: accName,
-			ContainerID: id,
-			Name:        name,
-			TrackCount:  count,
-			Smart:       isSmart,
-			SpecialKind: special,
-		})
-	}
-
-	p.mu.Lock()
-	if p.cloudCache == nil {
-		p.cloudCache = map[string]cloudLibraryCacheEntry{}
-	}
-	entry := p.cloudCache[cacheKey]
-	entry.playlists = playlists
-	entry.plLoaded = time.Now()
-	entry.plTrackIDs = nil
-	p.cloudCache[cacheKey] = entry
-	p.mu.Unlock()
-
+	playlists, _ := val.([]CloudPlaylist)
 	out := make([]CloudPlaylist, len(playlists))
 	copy(out, playlists)
 	return out, nil
@@ -332,50 +780,57 @@ func (p *Provider) CloudPlaylistTrackIDs(ctx context.Context, accountID string, 
 	if containerID == 0 {
 		return nil, nil
 	}
-	p.mu.Lock()
-	if entry, ok := p.cloudCache[accountID]; ok && entry.plTrackIDs != nil {
+	entry := p.ensureCloudCacheLoaded(accountID)
+	if entry.plTrackIDs != nil {
 		if ids, found := entry.plTrackIDs[containerID]; found {
 			out := make([]uint32, len(ids))
 			copy(out, ids)
-			p.mu.Unlock()
 			return out, nil
 		}
 	}
-	p.mu.Unlock()
 
-	path := fmt.Sprintf("databases/1/containers/%d/items", containerID)
-	fields, accID, _, err := p.daapPost(ctx, accountID, path, "type=music&meta=dmap.itemid,dmap.containeritemid")
+	key := fmt.Sprintf("plitems:%s:%d", accountID, containerID)
+	val, err := p.singleflight(key, func() (any, error) {
+		path := fmt.Sprintf("databases/1/containers/%d/items", containerID)
+		fields, accID, _, err := p.daapPost(ctx, accountID, path, "type=music&meta=dmap.itemid,dmap.containeritemid")
+		if err != nil {
+			return nil, err
+		}
+		var ids []uint32
+		for mlcl := fields["mlcl"]; len(mlcl) > 0; {
+			tag, itemRaw, rest, err := dmapNextTag(mlcl)
+			if err != nil || tag != "mlit" {
+				break
+			}
+			mlcl = rest
+			item, err := dmapFields(itemRaw)
+			if err != nil {
+				continue
+			}
+			if id := dmapU32(item["miid"]); id != 0 {
+				ids = append(ids, id)
+			}
+		}
+
+		p.mu.Lock()
+		if p.cloudCache == nil {
+			p.cloudCache = map[string]cloudLibraryCacheEntry{}
+		}
+		entry := p.cloudCache[accID]
+		entry.diskLoaded = true
+		if entry.plTrackIDs == nil {
+			entry.plTrackIDs = map[uint32][]uint32{}
+		}
+		entry.plTrackIDs[containerID] = ids
+		p.cloudCache[accID] = entry
+		p.scheduleCloudCacheSaveLocked(accID)
+		p.mu.Unlock()
+		return ids, nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	var ids []uint32
-	for mlcl := fields["mlcl"]; len(mlcl) > 0; {
-		tag, itemRaw, rest, err := dmapNextTag(mlcl)
-		if err != nil || tag != "mlit" {
-			break
-		}
-		mlcl = rest
-		item, err := dmapFields(itemRaw)
-		if err != nil {
-			continue
-		}
-		if id := dmapU32(item["miid"]); id != 0 {
-			ids = append(ids, id)
-		}
-	}
-
-	p.mu.Lock()
-	if p.cloudCache == nil {
-		p.cloudCache = map[string]cloudLibraryCacheEntry{}
-	}
-	entry := p.cloudCache[accID]
-	if entry.plTrackIDs == nil {
-		entry.plTrackIDs = map[uint32][]uint32{}
-	}
-	entry.plTrackIDs[containerID] = ids
-	p.cloudCache[accID] = entry
-	p.mu.Unlock()
-
+	ids, _ := val.([]uint32)
 	out := make([]uint32, len(ids))
 	copy(out, ids)
 	return out, nil

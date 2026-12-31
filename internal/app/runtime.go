@@ -243,31 +243,43 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 					ordered = append(ordered, a)
 				}
 			}
+			perAccount := make([][]itunes.NativeCloudTrack, len(ordered))
+			var wg sync.WaitGroup
+			for i, a := range ordered {
+				wg.Add(1)
+				go func(pos int, acc apple.Account) {
+					defer wg.Done()
+					tracks, err := appleProvider.CloudLibraryTracks(ctx, acc.ID, forceRefresh)
+					if err != nil || len(tracks) == 0 {
+						return
+					}
+					batch := make([]itunes.NativeCloudTrack, 0, len(tracks))
+					for _, tr := range tracks {
+						batch = append(batch, itunes.NativeCloudTrack{
+							AccountID:   tr.AccountID,
+							AccountName: tr.AccountName,
+							Region:      tr.Region,
+							CloudID:     tr.CloudID,
+							UniversalID: tr.UniversalID,
+							Title:       tr.Title,
+							Artist:      tr.Artist,
+							Album:       tr.Album,
+							Year:        tr.Year,
+							DurationMS:  tr.DurationMS,
+							FileSize:    tr.FileSize,
+							Format:      tr.Format,
+							BitRateKbps: tr.BitRateKbps,
+							MatchStatus: tr.MatchStatus,
+							Available:   tr.Available,
+						})
+					}
+					perAccount[pos] = batch
+				}(i, a)
+			}
+			wg.Wait()
 			var combined []itunes.NativeCloudTrack
-			for _, a := range ordered {
-				tracks, err := appleProvider.CloudLibraryTracks(ctx, a.ID, forceRefresh)
-				if err != nil || len(tracks) == 0 {
-					continue
-				}
-				for _, tr := range tracks {
-					combined = append(combined, itunes.NativeCloudTrack{
-						AccountID:   tr.AccountID,
-						AccountName: tr.AccountName,
-						Region:      tr.Region,
-						CloudID:     tr.CloudID,
-						UniversalID: tr.UniversalID,
-						Title:       tr.Title,
-						Artist:      tr.Artist,
-						Album:       tr.Album,
-						Year:        tr.Year,
-						DurationMS:  tr.DurationMS,
-						FileSize:    tr.FileSize,
-						Format:      tr.Format,
-						BitRateKbps: tr.BitRateKbps,
-						MatchStatus: tr.MatchStatus,
-						Available:   tr.Available,
-					})
-				}
+			for _, batch := range perAccount {
+				combined = append(combined, batch...)
 			}
 			return combined, nil
 		}
@@ -287,23 +299,35 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 					ordered = append(ordered, a)
 				}
 			}
+			perAccount := make([][]itunes.NativeCloudPlaylist, len(ordered))
+			var wg sync.WaitGroup
+			for i, a := range ordered {
+				wg.Add(1)
+				go func(pos int, acc apple.Account) {
+					defer wg.Done()
+					pls, err := appleProvider.CloudLibraryPlaylists(ctx, acc.ID, forceRefresh)
+					if err != nil || len(pls) == 0 {
+						return
+					}
+					batch := make([]itunes.NativeCloudPlaylist, 0, len(pls))
+					for _, pl := range pls {
+						batch = append(batch, itunes.NativeCloudPlaylist{
+							AccountID:   pl.AccountID,
+							AccountName: pl.AccountName,
+							ContainerID: pl.ContainerID,
+							Name:        pl.Name,
+							TrackCount:  pl.TrackCount,
+							Smart:       pl.Smart,
+							SpecialKind: pl.SpecialKind,
+						})
+					}
+					perAccount[pos] = batch
+				}(i, a)
+			}
+			wg.Wait()
 			var combined []itunes.NativeCloudPlaylist
-			for _, a := range ordered {
-				pls, err := appleProvider.CloudLibraryPlaylists(ctx, a.ID, forceRefresh)
-				if err != nil || len(pls) == 0 {
-					continue
-				}
-				for _, pl := range pls {
-					combined = append(combined, itunes.NativeCloudPlaylist{
-						AccountID:   pl.AccountID,
-						AccountName: pl.AccountName,
-						ContainerID: pl.ContainerID,
-						Name:        pl.Name,
-						TrackCount:  pl.TrackCount,
-						Smart:       pl.Smart,
-						SpecialKind: pl.SpecialKind,
-					})
-				}
+			for _, batch := range perAccount {
+				combined = append(combined, batch...)
 			}
 			return combined, nil
 		}
