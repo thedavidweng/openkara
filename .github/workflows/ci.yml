@@ -166,7 +166,7 @@ jobs:
     name: CI Gate
     if: always()
     needs: [macos-gate, ubuntu, windows, browser]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:
       - name: Require every job to succeed
