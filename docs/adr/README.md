@@ -111,3 +111,6 @@ every other line of the old ADR untouched. Do not delete accepted records.
 - [0066 — Tag songs with every language they use](./0066-tag-songs-with-every-language-they-use.md)
 - [0067 — Time words on the device with optional models](./0067-time-words-on-the-device-with-optional-models.md)
 - [0068 — Run Streaming Sources on moejs](./0068-run-streaming-sources-on-moejs.md)
+- [0069 — Use a Pure Go FFT Outside macOS](./0069-use-a-pure-go-fft-outside-macos.md)
+- [0070 — Bind One ONNX Runtime C API Version](./0070-bind-one-onnx-runtime-c-api-version.md)
+- [0071 — Check the GPU on the Loudest Window](./0071-check-the-gpu-on-the-loudest-window.md)
