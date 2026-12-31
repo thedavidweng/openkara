@@ -37,6 +37,27 @@ func CoverWorkerLimit() int {
 
 var coverWorkSlots = make(chan struct{}, CoverWorkerLimit())
 
+// CoverFetchLimit returns the maximum number of concurrent remote cover art
+// network fetches.
+func CoverFetchLimit() int {
+	return 6
+}
+
+var coverFetchSlots = make(chan struct{}, CoverFetchLimit())
+
+func acquireCoverFetchSlot(ctx context.Context) error {
+	select {
+	case coverFetchSlots <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func releaseCoverFetchSlot() {
+	<-coverFetchSlots
+}
+
 // DoCoverWork bounds concurrent decode/blur CPU work; fetch before calling it.
 func DoCoverWork[T any](fn func() T) T {
 	coverWorkSlots <- struct{}{}
@@ -53,6 +74,17 @@ func evictCoverCacheLocked(keep coverCacheKey) {
 		}
 		delete(coverCache.items, oldest)
 	}
+}
+
+func clearFailedCoverCache(key coverCacheKey, sig *ui.Signal[*ui.Bitmap]) {
+	coverCache.Lock()
+	if coverCache.items[key] == sig && sig.Peek() == nil {
+		delete(coverCache.items, key)
+		if idx := slices.Index(coverCache.order, key); idx >= 0 {
+			coverCache.order = slices.Delete(coverCache.order, idx, idx+1)
+		}
+	}
+	coverCache.Unlock()
 }
 
 func (s *Store) storeCoverBitmap(key coverCacheKey, bitmap *ui.Bitmap) {
@@ -127,20 +159,44 @@ func CoverBytesFromSong(store *Store, song *model.Song, size model.CoverArtSize)
 // online source's cover that does not load is only a missing picture, so it
 // reports nothing.
 func LoadCoverBytes(ctx context.Context, store *Store, song *model.Song, size model.CoverArtSize) ([]byte, error) {
+	data, _, err := loadCoverBytes(ctx, store, song, size)
+	return data, err
+}
+
+func loadCoverBytes(ctx context.Context, store *Store, song *model.Song, size model.CoverArtSize) ([]byte, bool, error) {
 	data := CoverBytesFromSong(store, song, size)
 	if len(data) != 0 || store.Services == nil {
-		return data, nil
+		return data, false, nil
 	}
 	if _, remote := catalog.ParseArtworkURL(song.ArtworkPreviewPath); remote {
-		if store.Services.Catalog != nil {
-			data, _ = store.Services.Catalog.Artwork(ctx, song.ArtworkPreviewPath)
+		if store.Services.Catalog == nil {
+			return nil, false, nil
 		}
-		return data, nil
+		if err := acquireCoverFetchSlot(ctx); err != nil {
+			return nil, true, nil
+		}
+		defer releaseCoverFetchSlot()
+		if cached := CoverBytesFromSong(store, song, size); len(cached) != 0 {
+			return cached, false, nil
+		}
+		data, err := store.Services.Catalog.Artwork(ctx, song.ArtworkPreviewPath)
+		if err != nil {
+			return nil, true, nil
+		}
+		return data, false, nil
 	}
 	if store.Services.Library == nil {
-		return nil, nil
+		return nil, false, nil
 	}
-	return store.Services.Library.CoverArt(ctx, song.Hash, size)
+	if err := acquireCoverFetchSlot(ctx); err != nil {
+		return nil, true, err
+	}
+	defer releaseCoverFetchSlot()
+	data, err := store.Services.Library.CoverArt(ctx, song.Hash, size)
+	if err != nil {
+		return nil, true, err
+	}
+	return data, false, nil
 }
 
 // ArtworkBitmap returns the cover behind an artwork URL from an online source.
@@ -181,8 +237,9 @@ func (s *Store) CoverBitmap(song *model.Song, size model.CoverArtSize) *ui.Bitma
 	coverCache.Unlock()
 	songCopy := *song
 	s.Run("Load cover art", func(ctx context.Context) error {
-		data, err := LoadCoverBytes(ctx, s, &songCopy, size)
-		if err != nil {
+		data, transientErr, err := loadCoverBytes(ctx, s, &songCopy, size)
+		if transientErr || err != nil {
+			clearFailedCoverCache(key, sig)
 			return err
 		}
 		bitmap := DoCoverWork(func() *ui.Bitmap { return decodeCoverBitmapFn(data, size) })

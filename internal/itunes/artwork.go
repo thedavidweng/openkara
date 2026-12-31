@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -18,7 +19,10 @@ const (
 	defaultSearchBase = "https://itunes.apple.com"
 	localArtworkPref  = sourcehost.BuiltinArtworkScheme + "://" + SourceID + "/local/"
 	daapArtworkPref   = sourcehost.BuiltinArtworkScheme + "://" + SourceID + "/daap/"
+	albumArtworkPref  = sourcehost.BuiltinArtworkScheme + "://" + SourceID + "/album/"
 )
+
+var errNoArtworkFound = errors.New("itunes: no artwork found")
 
 func localArtworkResource(trackID string) map[string]any {
 	if trackID == "" {
@@ -42,11 +46,40 @@ func daapArtworkResource(trackKey string) map[string]any {
 	}
 }
 
+func albumLookupKey(artist, album string) string {
+	normArtist := normMetaPart(artist)
+	normAlbum := normMetaPart(album)
+	if normArtist == "" || normAlbum == "" {
+		return ""
+	}
+	return "album:" + normArtist + "\x00" + normAlbum
+}
+
+func albumArtworkResource(artist, album string) map[string]any {
+	normArtist := normMetaPart(artist)
+	normAlbum := normMetaPart(album)
+	if normArtist == "" || normAlbum == "" {
+		return nil
+	}
+	return map[string]any{
+		"url":        albumArtworkPref + url.PathEscape(normArtist) + "/" + url.PathEscape(normAlbum),
+		"headers":    map[string]string{},
+		"expires_at": nil,
+	}
+}
+
+func daapTrackArtworkResource(tr NativeCloudTrack) map[string]any {
+	if res := albumArtworkResource(tr.Artist, tr.Album); res != nil {
+		return res
+	}
+	return daapArtworkResource(daapTrackKey(tr.AccountID, tr.CloudID))
+}
+
 // LoadArtwork resolves embedded cover art from a local audio file first and
 // falls back to Apple's public iTunes Search API when no embedded art exists.
 func (s *Source) LoadArtwork(ctx context.Context, rawURL string) ([]byte, string, error) {
 	var tr LocalTrack
-	var missKey string
+	var lookupKey string
 	switch {
 	case strings.HasPrefix(rawURL, localArtworkPref):
 		rawID := strings.TrimPrefix(rawURL, localArtworkPref)
@@ -59,7 +92,6 @@ func (s *Source) LoadArtwork(ctx context.Context, rawURL string) ([]byte, string
 		}
 		s.mu.Lock()
 		found, ok := s.localIndex[trackID]
-		missed := s.artworkMiss["local:"+trackID]
 		s.mu.Unlock()
 		if !ok {
 			return nil, "", errors.New("itunes: local track not found")
@@ -67,10 +99,26 @@ func (s *Source) LoadArtwork(ctx context.Context, rawURL string) ([]byte, string
 		if data, mime := readEmbeddedCoverArt(found.FilePath); len(data) > 0 {
 			return data, mime, nil
 		}
-		if missed {
-			return nil, "", errors.New("itunes: no artwork available")
+		tr = found
+		lookupKey = albumLookupKey(found.Artist, found.Album)
+		if lookupKey == "" {
+			lookupKey = "local:" + trackID
 		}
-		tr, missKey = found, "local:"+trackID
+	case strings.HasPrefix(rawURL, albumArtworkPref):
+		rawPair := strings.TrimPrefix(rawURL, albumArtworkPref)
+		rawArtist, rawAlbum, ok := strings.Cut(rawPair, "/")
+		if !ok || strings.Contains(rawAlbum, "/") {
+			return nil, "", errors.New("itunes: invalid album artwork key")
+		}
+		artist, err1 := url.PathUnescape(rawArtist)
+		album, err2 := url.PathUnescape(rawAlbum)
+		artist = normMetaPart(artist)
+		album = normMetaPart(album)
+		if err1 != nil || err2 != nil || artist == "" || album == "" {
+			return nil, "", errors.New("itunes: invalid album artwork key")
+		}
+		tr = LocalTrack{Artist: artist, Album: album}
+		lookupKey = albumLookupKey(artist, album)
 	case strings.HasPrefix(rawURL, daapArtworkPref):
 		rawKey := strings.TrimPrefix(rawURL, daapArtworkPref)
 		trackKey, err := url.PathUnescape(rawKey)
@@ -80,28 +128,22 @@ func (s *Source) LoadArtwork(ctx context.Context, rawURL string) ([]byte, string
 		_ = s.ensureNativeCloudTracks(ctx)
 		s.mu.Lock()
 		found, ok := s.daapIndex[trackKey]
-		missed := s.artworkMiss["daap:"+trackKey]
 		s.mu.Unlock()
 		if !ok {
 			return nil, "", errors.New("itunes: cloud track not found")
 		}
-		if missed {
-			return nil, "", errors.New("itunes: no artwork available")
+		tr = LocalTrack{Title: found.Title, Artist: found.Artist, Album: found.Album}
+		lookupKey = albumLookupKey(found.Artist, found.Album)
+		if lookupKey == "" {
+			lookupKey = "daap:" + trackKey
 		}
-		tr, missKey = LocalTrack{Title: found.Title, Artist: found.Artist, Album: found.Album}, "daap:"+trackKey
 	default:
 		return nil, "", errors.New("itunes: unsupported artwork URL")
 	}
 
-	artURL, err := s.lookupITunesSearchArtwork(ctx, tr)
-	if err != nil || artURL == "" {
-		s.mu.Lock()
-		s.artworkMiss[missKey] = true
-		s.mu.Unlock()
-		if err != nil {
-			return nil, "", err
-		}
-		return nil, "", errors.New("itunes: no artwork found")
+	artURL, err := s.resolveArtworkURL(ctx, lookupKey, tr)
+	if err != nil {
+		return nil, "", err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, artURL, nil)
 	if err != nil {
@@ -114,7 +156,7 @@ func (s *Source) LoadArtwork(ctx context.Context, rawURL string) ([]byte, string
 	}
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return nil, "", errors.New("itunes: artwork fetch failed")
+		return nil, "", fmt.Errorf("itunes: artwork fetch failed with status %d", res.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
 	if err != nil || len(data) == 0 {
@@ -127,25 +169,98 @@ func (s *Source) LoadArtwork(ctx context.Context, rawURL string) ([]byte, string
 	return data, mime, nil
 }
 
+func (s *Source) resolveArtworkURL(ctx context.Context, lookupKey string, tr LocalTrack) (string, error) {
+	s.mu.Lock()
+	if cached, ok := s.artworkURLCache[lookupKey]; ok && cached != "" {
+		s.mu.Unlock()
+		return cached, nil
+	}
+	if s.artworkMiss[lookupKey] {
+		s.mu.Unlock()
+		return "", errors.New("itunes: no artwork available")
+	}
+	gen := s.refreshGen
+	s.mu.Unlock()
+
+	val, err := s.singleflight(ctx, fmt.Sprintf("artwork:%d:%s", gen, lookupKey), func(flightCtx context.Context) (any, error) {
+		s.mu.Lock()
+		if s.refreshGen == gen {
+			if cached, ok := s.artworkURLCache[lookupKey]; ok && cached != "" {
+				s.mu.Unlock()
+				return cached, nil
+			}
+			if s.artworkMiss[lookupKey] {
+				s.mu.Unlock()
+				return "", errors.New("itunes: no artwork available")
+			}
+		}
+		s.mu.Unlock()
+
+		artURL, err := s.lookupITunesSearchArtwork(flightCtx, tr)
+		if err != nil {
+			// Transient error: do not poison artworkMiss so later visits can retry.
+			return "", err
+		}
+		if artURL == "" {
+			s.mu.Lock()
+			if s.refreshGen == gen {
+				if s.artworkMiss == nil {
+					s.artworkMiss = map[string]bool{}
+				}
+				s.artworkMiss[lookupKey] = true
+			}
+			s.mu.Unlock()
+			return "", errNoArtworkFound
+		}
+		s.mu.Lock()
+		if s.refreshGen == gen {
+			if s.artworkURLCache == nil {
+				s.artworkURLCache = map[string]string{}
+			}
+			s.artworkURLCache[lookupKey] = artURL
+		}
+		s.mu.Unlock()
+		return artURL, nil
+	})
+	if err != nil {
+		return "", err
+	}
+	artURL, _ := val.(string)
+	if artURL == "" {
+		return "", errNoArtworkFound
+	}
+	return artURL, nil
+}
+
 func (s *Source) lookupITunesSearchArtwork(ctx context.Context, tr LocalTrack) (string, error) {
 	countries := artworkSearchCountries(tr.Title + " " + tr.Artist + " " + tr.Album)
+	cleanAlbum := strings.TrimSpace(tr.Album)
 	cleanTitle := lyrics.CleanLookupTitle(tr.Title)
+	cleanArtist := strings.TrimSpace(tr.Artist)
 	for _, country := range countries {
-		if cleanTitle != "" {
-			term := cleanTitle
-			if tr.Artist != "" {
-				term = tr.Artist + " " + cleanTitle
+		if cleanAlbum != "" {
+			term := cleanAlbum
+			if cleanArtist != "" {
+				term = cleanArtist + " " + term
 			}
-			if art := s.queryITunesArtwork(ctx, term, "song", country, cleanTitle, tr.Artist); art != "" {
+			art, err := s.queryITunesArtwork(ctx, term, "album", country, cleanAlbum, cleanArtist)
+			if err != nil {
+				return "", err
+			}
+			if art != "" {
 				return art, nil
 			}
 		}
-		if strings.TrimSpace(tr.Album) != "" {
-			term := strings.TrimSpace(tr.Album)
-			if tr.Artist != "" {
-				term = tr.Artist + " " + term
+		if cleanTitle != "" {
+			term := cleanTitle
+			if cleanArtist != "" {
+				term = cleanArtist + " " + cleanTitle
 			}
-			if art := s.queryITunesArtwork(ctx, term, "album", country, strings.TrimSpace(tr.Album), tr.Artist); art != "" {
+			art, err := s.queryITunesArtwork(ctx, term, "song", country, cleanTitle, cleanArtist)
+			if err != nil {
+				return "", err
+			}
+			if art != "" {
 				return art, nil
 			}
 		}
@@ -172,7 +287,12 @@ func artworkSearchCountries(text string) []string {
 	}
 }
 
-func (s *Source) queryITunesArtwork(ctx context.Context, term, entity, country, wantTitle, wantArtist string) string {
+func (s *Source) queryITunesArtwork(ctx context.Context, term, entity, country, wantTitle, wantArtist string) (string, error) {
+	if s.searchLimiter != nil {
+		if err := s.searchLimiter.Wait(ctx); err != nil {
+			return "", err
+		}
+	}
 	q := url.Values{
 		"term":   {term},
 		"entity": {entity},
@@ -184,16 +304,19 @@ func (s *Source) queryITunesArtwork(ctx context.Context, term, entity, country, 
 	searchURL := strings.TrimSuffix(s.searchBase, "/") + "/search?" + q.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, searchURL, nil)
 	if err != nil {
-		return ""
+		return "", err
 	}
 	req.Header.Set("User-Agent", appleWebUserAgent)
 	res, err := s.httpClient.Do(req)
 	if err != nil {
-		return ""
+		return "", err
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusForbidden || res.StatusCode == http.StatusTooManyRequests || res.StatusCode >= 500 {
+		return "", fmt.Errorf("itunes: search transient status %d", res.StatusCode)
+	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return ""
+		return "", nil
 	}
 	var payload struct {
 		Results []struct {
@@ -204,7 +327,7 @@ func (s *Source) queryITunesArtwork(ctx context.Context, term, entity, country, 
 		} `json:"results"`
 	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, 2<<20)).Decode(&payload); err != nil {
-		return ""
+		return "", err
 	}
 	for _, item := range payload.Results {
 		if item.ArtworkURL100 == "" {
@@ -224,9 +347,9 @@ func (s *Source) queryITunesArtwork(ctx context.Context, term, entity, country, 
 		if !allowedAppleMediaHost(hiRes, s.allowLoopback) {
 			continue
 		}
-		return hiRes
+		return hiRes, nil
 	}
-	return ""
+	return "", nil
 }
 
 func bestDAAPCoverTrack(tracks []NativeCloudTrack) (NativeCloudTrack, bool) {

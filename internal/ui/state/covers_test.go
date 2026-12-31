@@ -3,10 +3,13 @@ package state
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"image"
 	"image/jpeg"
 	"image/png"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -15,9 +18,12 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/app"
+	"github.com/thedavidweng/openkara/internal/catalog"
 	"github.com/thedavidweng/openkara/internal/config"
+	"github.com/thedavidweng/openkara/internal/credentials"
 	"github.com/thedavidweng/openkara/internal/library"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/sourcehost"
 )
 
 var coverTestSequence atomic.Uint64
@@ -588,6 +594,232 @@ func TestCoverFanOutLinear(t *testing.T) {
 	// instead of K * (M + N + 2) = 1560.
 	if got := totalEvals.Load(); got != loadedCovers {
 		t.Fatalf("reactive evaluations for %d cover loads = %d, want %d (O(K))", loadedCovers, got, loadedCovers)
+	}
+}
+
+type fakeCoverBuiltinSource struct {
+	id     string
+	tracks []map[string]any
+	load   func(ctx context.Context, rawURL string) ([]byte, string, error)
+}
+
+func (f *fakeCoverBuiltinSource) SourceID() string { return f.id }
+func (f *fakeCoverBuiltinSource) Descriptor(context.Context) model.StreamingSource {
+	return model.StreamingSource{SourceID: f.id, Name: f.id, Enabled: true, Loaded: true, Running: true, BuiltIn: true}
+}
+func (f *fakeCoverBuiltinSource) SetEnabled(context.Context, bool) error { return nil }
+func (f *fakeCoverBuiltinSource) Session(context.Context) (model.StreamingSession, error) {
+	return model.StreamingSession{SourceID: f.id, SignedIn: true}, nil
+}
+func (f *fakeCoverBuiltinSource) BeginSignIn(context.Context) (model.SignInChallenge, error) {
+	return model.SignInChallenge{}, nil
+}
+func (f *fakeCoverBuiltinSource) CompleteWebSignIn(context.Context, string, map[string]string) (model.StreamingSession, error) {
+	return model.StreamingSession{}, nil
+}
+func (f *fakeCoverBuiltinSource) CancelSignIn(context.Context, string) error { return nil }
+func (f *fakeCoverBuiltinSource) SignOut(context.Context) error              { return nil }
+func (f *fakeCoverBuiltinSource) Call(_ context.Context, method string, _ any, out any) error {
+	if method != "liked_tracks" {
+		return fmt.Errorf("unsupported method %q", method)
+	}
+	raw, err := json.Marshal(map[string]any{"items": f.tracks, "next_cursor": nil})
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, out)
+}
+func (f *fakeCoverBuiltinSource) LoadArtwork(ctx context.Context, rawURL string) ([]byte, string, error) {
+	return f.load(ctx, rawURL)
+}
+
+func newTestCatalogWithArtworkHandler(t *testing.T, handler http.HandlerFunc) (*catalog.Service, []string) {
+	t.Helper()
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+
+	host, err := sourcehost.New(sourcehost.Options{
+		DataRoot:          filepath.Join(t.TempDir(), "host"),
+		Credentials:       credentials.NewMemoryStore(),
+		AllowLoopbackHTTP: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const total = 100
+	prefix := coverTestHash(t)
+	tracks := make([]map[string]any, total)
+	for i := range total {
+		raw := fmt.Sprintf("%s://test-cover-src/%s-item-%d", sourcehost.BuiltinArtworkScheme, prefix, i)
+		tracks[i] = map[string]any{
+			"id":      fmt.Sprintf("tr-%d", i),
+			"title":   fmt.Sprintf("Track %d", i),
+			"artists": []string{"Artist"},
+			"artwork": map[string]any{"url": raw, "headers": map[string]string{}},
+		}
+	}
+	src := &fakeCoverBuiltinSource{
+		id:     "test-cover-src",
+		tracks: tracks,
+		load: func(ctx context.Context, rawURL string) ([]byte, string, error) {
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/"+filepath.Base(rawURL), nil)
+			if err != nil {
+				return nil, "", err
+			}
+			res, err := srv.Client().Do(req)
+			if err != nil {
+				return nil, "", err
+			}
+			defer res.Body.Close()
+			if res.StatusCode < 200 || res.StatusCode >= 300 {
+				return nil, "", fmt.Errorf("status %d", res.StatusCode)
+			}
+			var buf bytes.Buffer
+			if _, err := buf.ReadFrom(res.Body); err != nil {
+				return nil, "", err
+			}
+			return buf.Bytes(), res.Header.Get("Content-Type"), nil
+		},
+	}
+	if err := host.RegisterBuiltin(src); err != nil {
+		t.Fatal(err)
+	}
+	svc, err := catalog.New(catalog.Options{
+		DataRoot:          t.TempDir(),
+		Source:            host,
+		Host:              host,
+		AllowLoopbackHTTP: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listing, err := svc.Browse(context.Background(), src.id, nil)
+	if err != nil {
+		t.Fatalf("Browse: %v", err)
+	}
+	urls := make([]string, 0, len(listing.Tracks))
+	for _, tr := range listing.Tracks {
+		if tr.CoverURL == nil {
+			t.Fatalf("missing CoverURL for track %s", tr.RemoteTrackID)
+		}
+		urls = append(urls, *tr.CoverURL)
+	}
+	return svc, urls
+}
+
+func TestCoverBitmapBoundsRemoteFetchConcurrency100Items(t *testing.T) {
+	pngData := encodeTestCover(t, 32, "png")
+	var inFlight, maxInFlight, fetched atomic.Int32
+
+	svc, urls := newTestCatalogWithArtworkHandler(t, func(w http.ResponseWriter, r *http.Request) {
+		cur := inFlight.Add(1)
+		for {
+			prev := maxInFlight.Load()
+			if cur <= prev || maxInFlight.CompareAndSwap(prev, cur) {
+				break
+			}
+		}
+		time.Sleep(8 * time.Millisecond)
+		inFlight.Add(-1)
+		fetched.Add(1)
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(pngData)
+	})
+
+	poster := &queuedPoster{}
+	var postedCount atomic.Int32
+	store := NewStore(&app.Services{Catalog: svc}, func(fn func()) {
+		poster.post(func() {
+			fn()
+			postedCount.Add(1)
+		})
+	})
+
+	for i := range urls {
+		u := urls[i]
+		if bmp := store.ArtworkBitmap(&u, model.CoverArtThumb); bmp != nil {
+			t.Fatalf("expected nil on initial cache miss for item %d", i)
+		}
+	}
+
+	deadline := time.Now().Add(15 * time.Second)
+	for postedCount.Load() < int32(len(urls)) {
+		poster.drain()
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %d remote covers: posted=%d fetched=%d", len(urls), postedCount.Load(), fetched.Load())
+		}
+		time.Sleep(time.Millisecond)
+	}
+	poster.drain()
+
+	limit := int32(CoverFetchLimit())
+	if maxInFlight.Load() < 1 {
+		t.Fatalf("maxInFlight = %d, want >= 1", maxInFlight.Load())
+	}
+	if maxInFlight.Load() > limit {
+		t.Fatalf("concurrent remote cover fetches = %d exceeded CoverFetchLimit() = %d", maxInFlight.Load(), limit)
+	}
+}
+
+func TestCoverBitmapTransientFetchFailureRecovers(t *testing.T) {
+	pngData := encodeTestCover(t, 32, "png")
+	var failMode atomic.Bool
+	failMode.Store(true)
+	var attempts atomic.Int32
+	firstAttemptDone := make(chan struct{}, 1)
+
+	svc, urls := newTestCatalogWithArtworkHandler(t, func(w http.ResponseWriter, r *http.Request) {
+		n := attempts.Add(1)
+		if failMode.Load() {
+			http.Error(w, "too many requests", http.StatusTooManyRequests)
+			if n == 1 {
+				select {
+				case firstAttemptDone <- struct{}{}:
+				default:
+				}
+			}
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(pngData)
+	})
+
+	poster := &queuedPoster{}
+	store := NewStore(&app.Services{Catalog: svc}, poster.post)
+	targetURL := urls[0]
+
+	if bmp := store.ArtworkBitmap(&targetURL, model.CoverArtThumb); bmp != nil {
+		t.Fatal("expected nil on initial miss")
+	}
+	select {
+	case <-firstAttemptDone:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for initial failing fetch")
+	}
+	// Wait briefly for clearFailedCoverCache to complete after the HTTP 429 returns.
+	key := coverCacheKey{hash: targetURL, size: model.CoverArtThumb}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		coverCache.Lock()
+		_, pinned := coverCache.items[key]
+		coverCache.Unlock()
+		if !pinned {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("transient fetch failure remained pinned in coverCache")
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+
+	// Recover server and revisit the cover: it must retry and load the bitmap.
+	failMode.Store(false)
+	_ = store.ArtworkBitmap(&targetURL, model.CoverArtThumb)
+	waitForQueued(t, poster)
+	poster.drain()
+
+	if bmp := store.ArtworkBitmap(&targetURL, model.CoverArtThumb); bmp == nil {
+		t.Fatal("expected cover bitmap to load after transient failure recovered")
 	}
 }
 
