@@ -99,6 +99,8 @@
       "statusDownloadingUnknown": "Downloading…",
       "statusCancelled": "Cancelled",
       "importSelected": "{{selected}} selected",
+      "previewImportHintTitle": "Playing without importing",
+      "previewImportHintBody": "Import this song to your library to separate vocals.",
       "selectAll": "Select all tracks",
       "selectRow": "Select {{title}}",
       "cancelImport": "Cancel",

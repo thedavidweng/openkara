@@ -1260,6 +1260,8 @@
       "statusDownloadingUnknown": "Wird heruntergeladen…",
       "statusCancelled": "Abgebrochen",
       "importSelected": "{{selected}} ausgewählt",
+      "previewImportHintTitle": "Wiedergabe ohne Import",
+      "previewImportHintBody": "Importiere diesen Titel in deine Mediathek, um Gesang zu trennen.",
       "selectAll": "Alle Titel auswählen",
       "selectRow": "{{title}} auswählen",
       "cancelImport": "Abbrechen",

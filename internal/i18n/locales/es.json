@@ -1265,6 +1265,8 @@
       "statusDownloadingUnknown": "Descargando…",
       "statusCancelled": "Cancelada",
       "importSelected": "{{selected}} seleccionadas",
+      "previewImportHintTitle": "Reproduciendo sin importar",
+      "previewImportHintBody": "Importa esta canción a tu biblioteca para separar la voz.",
       "selectAll": "Seleccionar todas las canciones",
       "selectRow": "Seleccionar {{title}}",
       "cancelImport": "Cancelar",

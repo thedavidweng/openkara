@@ -1255,6 +1255,8 @@
       "statusDownloadingUnknown": "Đang tải…",
       "statusCancelled": "Đã hủy",
       "importSelected": "Đã chọn {{selected}} bài",
+      "previewImportHintTitle": "Đang phát không cần nhập",
+      "previewImportHintBody": "Hãy nhập bài hát này vào thư viện để tách giọng hát.",
       "selectAll": "Chọn tất cả bài hát",
       "selectRow": "Chọn {{title}}",
       "cancelImport": "Hủy",

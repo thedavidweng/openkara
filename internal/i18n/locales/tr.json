@@ -1260,6 +1260,8 @@
       "statusDownloadingUnknown": "İndiriliyor…",
       "statusCancelled": "İptal edildi",
       "importSelected": "{{selected}} şarkı seçildi",
+      "previewImportHintTitle": "İçe aktarmadan oynatılıyor",
+      "previewImportHintBody": "Vokalleri ayırmak için bu şarkıyı arşivinize içe aktarın.",
       "selectAll": "Tüm parçaları seç",
       "selectRow": "{{title}} seç",
       "cancelImport": "İptal",

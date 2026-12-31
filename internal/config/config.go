@@ -145,6 +145,7 @@ type AppConfig struct {
 	ThemePreference                     *ThemePreference          `json:"theme_preference,omitempty"`
 	UIStyle                             *UIStyle                  `json:"ui_style,omitempty"`
 	TactileIntroSeen                    *bool                     `json:"tactile_intro_seen,omitempty"`
+	StreamingPreviewImportHintSeen      *bool                     `json:"streaming_preview_import_hint_seen,omitempty"`
 	UpdatePolicy                        *UpdatePolicy             `json:"update_policy,omitempty"`
 	YoutubeSourceEnabled                *bool                     `json:"youtube_source_enabled,omitempty"`
 	ITunesSourceEnabled                 *bool                     `json:"itunes_source_enabled,omitempty"`
@@ -300,8 +301,11 @@ func (c *AppConfig) EffectiveLibrarySortMode() LibrarySortMode {
 func (c *AppConfig) EffectiveThemePreference() ThemePreference {
 	return valOr(c.ThemePreference, ThemeDark)
 }
-func (c *AppConfig) EffectiveUIStyle() UIStyle           { return valOr(c.UIStyle, UIStyleClassic) }
-func (c *AppConfig) EffectiveTactileIntroSeen() bool     { return valOr(c.TactileIntroSeen, false) }
+func (c *AppConfig) EffectiveUIStyle() UIStyle       { return valOr(c.UIStyle, UIStyleClassic) }
+func (c *AppConfig) EffectiveTactileIntroSeen() bool { return valOr(c.TactileIntroSeen, false) }
+func (c *AppConfig) EffectiveStreamingPreviewImportHintSeen() bool {
+	return valOr(c.StreamingPreviewImportHintSeen, false)
+}
 func (c *AppConfig) EffectiveUpdatePolicy() UpdatePolicy { return valOr(c.UpdatePolicy, UpdateNotify) }
 func (c *AppConfig) EffectiveRemoteCacheBytesLimit() uint64 {
 	return valOr(c.RemoteCacheBytesLimit, DefaultRemoteCacheBytesLimit)

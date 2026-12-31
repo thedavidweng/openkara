@@ -1270,6 +1270,8 @@
       "statusDownloadingUnknown": "Загрузка…",
       "statusCancelled": "Отменено",
       "importSelected": "Выбрано: {{selected}}",
+      "previewImportHintTitle": "Воспроизведение без импорта",
+      "previewImportHintBody": "Импортируйте эту песню в медиатеку, чтобы отделить вокал.",
       "selectAll": "Выбрать все треки",
       "selectRow": "Выбрать: {{title}}",
       "cancelImport": "Отмена",

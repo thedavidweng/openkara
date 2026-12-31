@@ -1270,6 +1270,8 @@
       "statusDownloadingUnknown": "Pobieranie…",
       "statusCancelled": "Anulowano",
       "importSelected": "Zaznaczono: {{selected}}",
+      "previewImportHintTitle": "Odtwarzanie bez importu",
+      "previewImportHintBody": "Zaimportuj ten utwór do biblioteki, aby rozdzielić wokal.",
       "selectAll": "Zaznacz wszystkie utwory",
       "selectRow": "Zaznacz: {{title}}",
       "cancelImport": "Anuluj",

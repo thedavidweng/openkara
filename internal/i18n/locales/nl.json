@@ -1260,6 +1260,8 @@
       "statusDownloadingUnknown": "Downloaden…",
       "statusCancelled": "Geannuleerd",
       "importSelected": "{{selected}} geselecteerd",
+      "previewImportHintTitle": "Afspelen zonder te importeren",
+      "previewImportHintBody": "Importeer dit nummer naar je bibliotheek om zang te scheiden.",
       "selectAll": "Alle nummers selecteren",
       "selectRow": "{{title}} selecteren",
       "cancelImport": "Annuleren",

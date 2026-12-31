@@ -1255,6 +1255,8 @@
       "statusDownloadingUnknown": "ダウンロード中…",
       "statusCancelled": "キャンセル済み",
       "importSelected": "{{selected}} 曲を選択中",
+      "previewImportHintTitle": "インポートせずに再生中",
+      "previewImportHintBody": "ボーカル分離を行うには、この曲をライブラリにインポートしてください。",
       "selectAll": "すべての曲を選択",
       "selectRow": "{{title}}を選択",
       "cancelImport": "キャンセル",

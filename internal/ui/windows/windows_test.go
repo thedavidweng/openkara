@@ -27,6 +27,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/app"
 	"github.com/thedavidweng/openkara/internal/audio"
 	"github.com/thedavidweng/openkara/internal/catalog"
+	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/i18n"
 	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
@@ -1598,5 +1599,30 @@ func TestCoverImageIsolatesPerCardRebuilds(t *testing.T) {
 	}
 	if got := tt.Untracked(); len(got) != 0 {
 		t.Fatalf("untracked reads: %v", got)
+	}
+}
+
+func TestStreamingPreviewImportHintShowsOnceAndPersists(t *testing.T) {
+	cfg, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, poster := newTestStore(&app.Services{Config: cfg})
+
+	maybeShowStreamingPreviewImportHint(store)
+	poster.drain()
+	toasts := store.Toasts.Peek()
+	if len(toasts) != 1 || toasts[0].Kind != appstate.ToastInfo {
+		t.Fatalf("expected one info toast on first non-imported preview, got %+v", toasts)
+	}
+	gotCfg := cfg.Config()
+	if !gotCfg.EffectiveStreamingPreviewImportHintSeen() {
+		t.Fatal("expected StreamingPreviewImportHintSeen to persist in config")
+	}
+
+	maybeShowStreamingPreviewImportHint(store)
+	poster.drain()
+	if got := len(store.Toasts.Peek()); got != 1 {
+		t.Fatalf("expected hint to show only once, got %d toasts", got)
 	}
 }

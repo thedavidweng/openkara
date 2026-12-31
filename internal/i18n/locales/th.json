@@ -1255,6 +1255,8 @@
       "statusDownloadingUnknown": "กำลังดาวน์โหลด…",
       "statusCancelled": "ยกเลิกแล้ว",
       "importSelected": "เลือกแล้ว {{selected}} เพลง",
+      "previewImportHintTitle": "กำลังเล่นโดยไม่นำเข้า",
+      "previewImportHintBody": "นำเข้าเพลงนี้ไปยังคลังเพื่อแยกเสียงร้อง",
       "selectAll": "เลือกเพลงทั้งหมด",
       "selectRow": "เลือก {{title}}",
       "cancelImport": "ยกเลิก",

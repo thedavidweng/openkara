@@ -1255,6 +1255,8 @@
       "statusDownloadingUnknown": "正在下載…",
       "statusCancelled": "已取消",
       "importSelected": "已選 {{selected}} 首",
+      "previewImportHintTitle": "直接播放（未匯入）",
+      "previewImportHintBody": "如需分離音訊，請先將歌曲匯入曲庫。",
       "selectAll": "全選歌曲",
       "selectRow": "選取 {{title}}",
       "cancelImport": "取消",

@@ -1255,6 +1255,8 @@
       "statusDownloadingUnknown": "다운로드 중…",
       "statusCancelled": "취소됨",
       "importSelected": "{{selected}}곡 선택됨",
+      "previewImportHintTitle": "가져오지 않고 재생 중",
+      "previewImportHintBody": "보컬 분리를 사용하려면 이 곡을 라이브러리로 가져오세요.",
       "selectAll": "모든 곡 선택",
       "selectRow": "{{title}} 선택",
       "cancelImport": "취소",

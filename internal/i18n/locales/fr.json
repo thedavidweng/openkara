@@ -1265,6 +1265,8 @@
       "statusDownloadingUnknown": "Téléchargement…",
       "statusCancelled": "Annulé",
       "importSelected": "{{selected}} sélectionnés",
+      "previewImportHintTitle": "Lecture sans importation",
+      "previewImportHintBody": "Importez ce titre dans votre bibliothèque pour séparer la voix.",
       "selectAll": "Sélectionner tous les titres",
       "selectRow": "Sélectionner {{title}}",
       "cancelImport": "Annuler",
