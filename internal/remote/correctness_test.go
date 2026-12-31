@@ -152,6 +152,11 @@ func TestPublishMutationDuringPutStaysDirtyAndNeverAdopts(t *testing.T) {
 	ctx := context.Background()
 	folder := t.TempDir()
 	a := testService(t, t.TempDir())
+	// This test controls every local publish. Stop the debounced background
+	// publisher so a slow run cannot republish the dirty library before the
+	// other device writes its snapshot.
+	a.cancel()
+	<-a.loopDone
 	lib := register(t, a, folder)
 	addSong(t, a.liveRoot(lib.ID), folder, "base", "Base")
 	a.MarkDirty(lib.ID)
@@ -178,7 +183,12 @@ func TestPublishMutationDuringPutStaysDirtyAndNeverAdopts(t *testing.T) {
 	}()
 	select {
 	case <-marked:
-	case <-time.After(30 * time.Millisecond):
+	case err := <-publishDone:
+		close(controlled.release)
+		t.Fatalf("publish ended before the concurrent mutation: %v", err)
+	case <-time.After(10 * time.Second):
+		close(controlled.release)
+		t.Fatal("mutation during publish did not complete")
 	}
 	close(controlled.release)
 	if err := <-publishDone; err != nil {

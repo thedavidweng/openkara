@@ -46,6 +46,7 @@ func (d *DB) BatchUpsertLyrics(ctx context.Context, entries []LyricsCacheEntry) 
 	if len(entries) == 0 {
 		return nil
 	}
+	defer d.MarkLanguageScanDirty()
 	tx, err := d.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -382,6 +383,7 @@ func (d *DB) notifyMutation() {
 // RecordMutation reports writes that have already committed, so it notifies
 // even when the caller's context is canceled.
 func (d *DB) RecordMutation(ctx context.Context) error {
+	d.MarkLanguageScanDirty()
 	err := ctx.Err()
 	d.notifyMutation()
 	return err

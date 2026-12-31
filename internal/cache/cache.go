@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 const (
@@ -21,6 +22,11 @@ const (
 type DB struct {
 	*sql.DB
 	mutationHook func()
+
+	languageScanMu          sync.Mutex
+	languageScanClean       bool
+	languageScanGen         uint64
+	languageScanDataVersion int64
 }
 
 func Open(path string) (*DB, error) {
@@ -100,7 +106,10 @@ func (d *DB) Migrate(ctx context.Context) error {
 		return err
 	}
 	if version == currentSchemaVersion {
-		return d.ensureAssetPathIndexesIfMissing(ctx)
+		if err := d.ensureAssetPathIndexesIfMissing(ctx); err != nil {
+			return err
+		}
+		return d.ensureLanguageScanIndexIfMissing(ctx)
 	}
 	var songTables int
 	if err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='songs'`).Scan(&songTables); err != nil {
@@ -333,7 +342,17 @@ func (d *DB) MigrateCoverArtOut(ctx context.Context, export func(cover []byte) (
 	return true, nil
 }
 
-func (d *DB) WithTx(ctx context.Context, fn func(*sql.Tx) error) error {
+func (d *DB) Exec(query string, args ...any) (sql.Result, error) {
+	defer d.MarkLanguageScanDirty()
+	return d.DB.Exec(query, args...)
+}
+
+func (d *DB) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	defer d.MarkLanguageScanDirty()
+	return d.DB.ExecContext(ctx, query, args...)
+}
+
+func (d *DB) withTx(ctx context.Context, fn func(*sql.Tx) error) error {
 	tx, err := d.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -343,6 +362,11 @@ func (d *DB) WithTx(ctx context.Context, fn func(*sql.Tx) error) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+func (d *DB) WithTx(ctx context.Context, fn func(*sql.Tx) error) error {
+	defer d.MarkLanguageScanDirty()
+	return d.withTx(ctx, fn)
 }
 
 func (d *DB) dropFTS(ctx context.Context) error {

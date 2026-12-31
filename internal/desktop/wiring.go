@@ -188,7 +188,11 @@ func wireEvents(store *appstate.Store) {
 				if id := store.Playback.Peek().SongID; id != nil {
 					currentSongID = *id
 				}
-				store.ScanSongLanguages()
+				if ev.SongID != "" {
+					store.ScanSongLanguage(ev.SongID)
+				} else {
+					store.ScanSongLanguages()
+				}
 				if ev.SongID != "" && currentSongID != "" && ev.SongID != currentSongID {
 					return
 				}
