@@ -97,7 +97,9 @@ jobs:
         run: go vet ./...
 
       - name: Test
-        run: go test ./...
+        run: |
+          node --test scripts/cla-workflow-contract.test.mjs
+          go test ./...
 
       # Calls the released engine through every C API index that OpenKara uses.
       - name: Test the separation engine
