@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.37.0](https://github.com/thedavidweng/openkara/compare/v0.36.0...v0.37.0) (2027-01-01)
+
+
+### Features
+
+* compare duplicate cloud libraries and share one snapshot core ([#1032](https://github.com/thedavidweng/openkara/issues/1032)) ([5a8230a](https://github.com/thedavidweng/openkara/commit/5a8230ae5d77e14b7a3e29eba9da3c5ffa6ec9d9))
+
+
+### Bug Fixes
+
+* **catalog:** do not count slow storage as a stalled download ([#1031](https://github.com/thedavidweng/openkara/issues/1031)) ([f7cbefc](https://github.com/thedavidweng/openkara/commit/f7cbefc0f77e790c5eea83446bc20ec16e838917))
+
+
+### Documentation
+
+* **adr:** record the FFT, ONNX Runtime binding and GPU check decisions ([#1026](https://github.com/thedavidweng/openkara/issues/1026)) ([0dee0b0](https://github.com/thedavidweng/openkara/commit/0dee0b0be3422fdbcd74d40159b95363d45ef1d6))
+
 ## [0.36.0](https://github.com/thedavidweng/openkara/compare/v0.35.1...v0.36.0) (2026-12-31)
 
 
