@@ -760,12 +760,10 @@
     "outputDevice": {
       "label": "Ausgabegerät",
       "systemDefault": "Systemstandard",
-      "description": "Wähle das Gerät für die Tonausgabe.",
       "output": "Tonausgabe"
     },
     "eq": {
       "label": "Klangregelung",
-      "description": "5-Band-Equalizer mit automatischem Vorverstärker und sanftem Limiter.",
       "enable": "Equalizer aktivieren",
       "reset": "Alle Bänder auf 0 dB zurücksetzen",
       "band60": "60 Hz",
@@ -795,7 +793,7 @@
     },
     "crossfade": {
       "label": "Überblendung",
-      "description": "Überlappt das Ende eines Titels mit dem Anfang des nächsten über eine Equal-Power-Kurve.",
+      "description": "Überlappt das Ende eines Titels mit dem Anfang des nächsten.",
       "enable": "Überblendung aktivieren",
       "duration": "Dauer"
     },
@@ -810,7 +808,6 @@
       "openFailed": "Das Mikrofon konnte nicht geöffnet werden. Prüfe das Gerät und versuche es erneut.",
       "systemDefault": "Systemstandard",
       "device": "Eingabegerät",
-      "deviceHint": "Wähle, welches Mikrofon überwacht wird.",
       "volume": "Mikrofonpegel",
       "reverb": "Hall",
       "inputLevel": "Eingangspegel",
@@ -826,8 +823,7 @@
       "phoneNetworkHint": "Wenn sich die Seite nicht öffnet, erlaube OpenKara in der Firewall für private Netzwerke oder nutze den Hotspot des Smartphones."
     },
     "language": {
-      "label": "Sprache",
-      "description": "Wähle die Sprache für OpenKara."
+      "label": "Sprache"
     },
     "dangerZone": {
       "label": "Gefahrenzone",

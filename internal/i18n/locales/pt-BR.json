@@ -761,12 +761,10 @@
     "outputDevice": {
       "label": "Dispositivo de saída",
       "systemDefault": "Padrão do sistema",
-      "description": "Escolha o dispositivo que vai reproduzir o som.",
       "output": "Saída de áudio"
     },
     "eq": {
       "label": "Equalizador",
-      "description": "Equalizador de 5 bandas com pré-amplificação automática e limitador suave.",
       "enable": "Ativar equalizador",
       "reset": "Redefinir todas as bandas para 0 dB",
       "band60": "60 Hz",
@@ -796,7 +794,7 @@
     },
     "crossfade": {
       "label": "Transição suave entre músicas",
-      "description": "Sobreponha o fim de uma faixa ao início da próxima usando uma curva de potência constante.",
+      "description": "Sobreponha o fim de uma faixa ao início da próxima.",
       "enable": "Ativar crossfade",
       "duration": "Duração"
     },
@@ -811,7 +809,6 @@
       "openFailed": "Não foi possível abrir o microfone. Verifique o dispositivo e tente novamente.",
       "systemDefault": "Padrão do sistema",
       "device": "Dispositivo de entrada",
-      "deviceHint": "Escolha qual microfone será monitorado.",
       "volume": "Nível do microfone",
       "reverb": "Reverberação",
       "inputLevel": "Nível de entrada",
@@ -827,8 +824,7 @@
       "phoneNetworkHint": "Se a página não abrir, permita o OpenKara no firewall para redes privadas ou use o roteador do celular."
     },
     "language": {
-      "label": "Idioma",
-      "description": "Escolha o idioma do OpenKara."
+      "label": "Idioma"
     },
     "dangerZone": {
       "label": "Zona de perigo",

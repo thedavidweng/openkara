@@ -37,7 +37,7 @@ func playbackPage(store *appstate.Store, theme uikit.Theme) {
 
 func equalizerSettings(store *appstate.Store, theme uikit.Theme) {
 	enabled := ui.NewSignal(store.EqSettings.Peek().Enabled)
-	settingRow(store, "settings.eq.enable", "settings.eq.description", func() {
+	settingRow(store, "settings.eq.enable", "", func() {
 		switchControl(store, tr(store, "settings.eq.enable"), enabled)
 	})
 	watchChanges(enabled.Get, func(value, _ bool) {
@@ -181,7 +181,7 @@ func saveCrossfade(store *appstate.Store, enabled bool, durationMS uint32) {
 func outputDeviceRow(store *appstate.Store) {
 	defaultLabel := tr(store, "settings.outputDevice.systemDefault")
 	selected := ui.NewSignal(defaultLabel)
-	settingRow(store, "settings.outputDevice.output", "settings.outputDevice.description", func() {
+	settingRow(store, "settings.outputDevice.output", "", func() {
 		ui.Select(selected, []string{defaultLabel}).Label(tr(store, "settings.outputDevice.label")).Style(style.Width(170), uikit.Tactilely(uikit.Raised))
 	})
 	watchChanges(selected.Get, func(string, string) {
@@ -283,7 +283,7 @@ func microphoneDeviceControls(store *appstate.Store, theme uikit.Theme, state mo
 	}
 	selected := ui.NewSignal(selectedLabel)
 	syncing := false
-	settingRow(store, "settings.microphone.device", "settings.microphone.deviceHint", func() {
+	settingRow(store, "settings.microphone.device", "", func() {
 		ui.Select(selected, labels).Label(tr(store, "settings.microphone.device")).Style(style.Width(190), uikit.Tactilely(uikit.Raised))
 	})
 	ui.Watch(func() string { return store.Microphone.Get().DeviceID }, func(id, _ string) {

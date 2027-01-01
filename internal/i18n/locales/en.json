@@ -1018,12 +1018,10 @@
     "outputDevice": {
       "label": "Output device",
       "systemDefault": "System default",
-      "description": "Choose where playback sound is sent.",
       "output": "Output"
     },
     "eq": {
       "label": "Equalizer",
-      "description": "5-band equalizer with soft limiter.",
       "enable": "Enable equalizer",
       "reset": "Reset",
       "band60": "60 Hz",
@@ -1053,7 +1051,7 @@
     },
     "crossfade": {
       "label": "Crossfade",
-      "description": "Overlap the end of one track with the start of the next using an equal-power curve.",
+      "description": "Overlap the end of one track with the start of the next.",
       "enable": "Enable crossfade",
       "duration": "Duration"
     },
@@ -1068,7 +1066,6 @@
       "openFailed": "The microphone could not be opened. Check the device and try again.",
       "systemDefault": "System default",
       "device": "Input device",
-      "deviceHint": "Choose which microphone is monitored.",
       "volume": "Mic level",
       "reverb": "Reverb",
       "inputLevel": "Input level",
@@ -1084,8 +1081,7 @@
       "phoneNetworkHint": "If the page does not open, allow OpenKara through the firewall on private networks, or use the phone's hotspot."
     },
     "language": {
-      "label": "Language",
-      "description": "Choose the language used in OpenKara."
+      "label": "Language"
     },
     "dangerZone": {
       "label": "Reset and delete",

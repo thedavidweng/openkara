@@ -394,10 +394,10 @@ func accelerationRow(store *appstate.Store, theme uikit.Theme) {
 		title := tr(store, "settings.executionProvider.cpu")
 		description := tr(store, "settings.executionProvider.cpuDescription")
 		if provider == model.ExecutionProviderWebGPU {
-			title = "WebGPU"
+			title = tr(store, "settings.executionProvider.webgpuPlain")
 			description = tr(store, "settings.executionProvider.webgpuDescription")
 		} else if provider == model.ExecutionProviderXNNPACK {
-			title = tr(store, "settings.executionProvider.xnnpack")
+			title = tr(store, "settings.executionProvider.xnnpackPlain")
 			description = tr(store, "settings.executionProvider.xnnpackDescription")
 		}
 		row := ui.Row().Role(ui.RoleButton).Label(title).Style(style.Grow(1), style.MinWidth(0.01), style.Gap(3), style.Padding(8), style.Radius(7), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).OnClick(func() {
