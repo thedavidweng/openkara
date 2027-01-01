@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -212,6 +213,15 @@ type objectChoiceStore interface {
 
 // SnapshotChoices lists the duplicate snapshot objects that need a user choice.
 func (s *Service) SnapshotChoices(ctx context.Context, libraryID string) ([]ObjectChoice, error) {
+	return s.snapshotChoices(ctx, libraryID, false)
+}
+
+// ReselectSnapshotChoices also lists duplicates after an explicit choice.
+func (s *Service) ReselectSnapshotChoices(ctx context.Context, libraryID string) ([]ObjectChoice, error) {
+	return s.snapshotChoices(ctx, libraryID, true)
+}
+
+func (s *Service) snapshotChoices(ctx context.Context, libraryID string, all bool) ([]ObjectChoice, error) {
 	lib := s.findLibrary(libraryID)
 	if lib == nil {
 		return nil, errors.New("synced library not found")
@@ -229,6 +239,13 @@ func (s *Service) SnapshotChoices(ctx context.Context, libraryID string) ([]Obje
 	if !ok {
 		return nil, nil
 	}
+	if all {
+		choices, err := chooser.ObjectChoices(ctx, snapshotObject)
+		if errors.Is(err, ErrNotFound) || err == nil && len(choices) == 1 && !choices[0].Changed {
+			return nil, nil
+		}
+		return choices, err
+	}
 	_, _, statErr := rt.store.Stat(ctx, snapshotObject)
 	if statErr == nil || errors.Is(statErr, ErrNotFound) {
 		return nil, nil
@@ -236,10 +253,14 @@ func (s *Service) SnapshotChoices(ctx context.Context, libraryID string) ([]Obje
 	if !errors.Is(statErr, ErrChoiceNeeded) {
 		return nil, statErr
 	}
-	return chooser.ObjectChoices(ctx, snapshotObject)
+	choices, err := chooser.ObjectChoices(ctx, snapshotObject)
+	if err == nil && len(choices) == 1 && !choices[0].Changed {
+		return nil, ErrChoiceNeeded
+	}
+	return choices, err
 }
 
-// ChooseSnapshot remembers one duplicate Drive snapshot and retries synchronization.
+// ChooseSnapshot adopts the verified copy locally, without publishing or scanning media.
 func (s *Service) ChooseSnapshot(ctx context.Context, libraryID, fileID string) error {
 	lib := s.findLibrary(libraryID)
 	if lib == nil {
@@ -254,54 +275,94 @@ func (s *Service) ChooseSnapshot(ctx context.Context, libraryID, fileID string) 
 	if runtimeRetired(rt) {
 		return errRuntimeRetired
 	}
-	chooser, ok := rt.store.(objectChoiceStore)
+	chooser, ok := rt.store.(*GoogleDriveProvider)
 	if !ok {
-		return errors.New("remote provider does not expose object choices")
-	}
-	var remembered rememberedObjectIDsStore
-	beforeIDs := map[string]string(nil)
-	if store, ok := rt.store.(rememberedObjectIDsStore); ok {
-		remembered = store
-		beforeIDs = store.RememberedObjectIDs()
-	}
-	if err := chooser.ChooseObject(ctx, snapshotObject, fileID); err != nil {
-		return err
-	}
-	restoreChoice := func() {
-		if remembered != nil {
-			remembered.SetRememberedObjectIDs(beforeIDs)
+		store, ok := rt.store.(objectChoiceStore)
+		if !ok {
+			return errors.New("remote provider does not expose object choices")
+		}
+		if err := store.ChooseObject(ctx, snapshotObject, fileID); err != nil {
+			return err
 		}
 		rt.mu.Lock()
+		rt.state.ChoiceNeeded = false
+		rt.mu.Unlock()
+		if err := s.prepareRuntimeForReconcile(ctx, rt); errors.Is(err, errReconcileDeferred) {
+			return ErrChoiceNeeded
+		} else {
+			return err
+		}
+	}
+	files, err := chooser.fileCandidates(ctx, snapshotObject)
+	if errors.Is(err, ErrNotFound) {
+		return ErrChoiceNeeded
+	}
+	if err != nil {
+		return err
+	}
+	if !chooser.offerMatches(files) || len(files) == 1 && !chooser.snapshotChanged(files) {
+		return ErrChoiceNeeded
+	}
+	var selected driveFile
+	for _, f := range files {
+		if f.ID == fileID {
+			selected = f
+			break
+		}
+	}
+	if selected.ID == "" {
+		return ErrChoiceNeeded
+	}
+	root := s.dbRootFor(*lib)
+	if err := os.MkdirAll(root, 0700); err != nil {
+		return err
+	}
+	path, _, problem := chooser.downloadPreview(ctx, root, selected)
+	if problem != "" {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return fmt.Errorf("snapshot: %s", problem)
+	}
+	defer removePreview(path)
+	current, err := chooser.fileCandidates(ctx, snapshotObject)
+	if errors.Is(err, ErrNotFound) {
+		return ErrChoiceNeeded
+	}
+	if err != nil {
+		return err
+	}
+	if !maps.Equal(snapshotRevisions(files), snapshotRevisions(current)) {
+		return ErrChoiceNeeded
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	rt.mu.Lock()
+	beforeIDs := chooser.RememberedObjectIDs()
+	beforePin := rt.state.SnapshotPin
+	beforeChoice := rt.state.ChoiceNeeded
+	chooser.pinSnapshot(files, fileID)
+	rt.state.SnapshotPin = &snapshotPin{Account: lib.AccountID, Folder: lib.RemoteRootLocator, File: fileID, IDs: snapshotIDs(files)}
+	rt.state.ChoiceNeeded = false
+	seq := rt.state.MutationSeq
+	rt.mu.Unlock()
+	err = s.adoptRemoteSerializedSnapshot(ctx, rt, driveRevision(selected), &adoptLocalGuard{expectedSeq: seq}, path)
+	if errors.Is(err, ErrChoiceNeeded) {
+		// Keep the pin, but make the caller resolve the local conflict.
+		return ErrChoiceNeeded
+	}
+	if err != nil {
+		rt.mu.Lock()
+		chooser.SetRememberedObjectIDs(beforeIDs)
+		chooser.restoreSnapshotPin(*lib, beforePin)
+		rt.state.SnapshotPin = beforePin
 		rt.state.ObjectIDs = beforeIDs
-		rt.state.ChoiceNeeded = true
+		rt.state.ChoiceNeeded = beforeChoice
 		_ = s.writeStateJournalLocked(rt, critical)
 		rt.mu.Unlock()
 	}
-	rt.mu.Lock()
-	beforeRev := rt.state.PublishedRev
-	rt.state.ChoiceNeeded = false
-	saveErr := s.writeStateJournalLocked(rt, critical)
-	rt.mu.Unlock()
-	if saveErr != nil {
-		restoreChoice()
-		return saveErr
-	}
-	checkErr := s.prepareRuntimeForReconcile(ctx, rt)
-	if errors.Is(checkErr, errReconcileDeferred) {
-		checkErr = nil
-	} else if checkErr == nil {
-		checkErr = s.reconcileRuntime(ctx, rt)
-	}
-	if checkErr == nil {
-		return nil
-	}
-	rt.mu.Lock()
-	adopted := rt.state.PublishedRev != beforeRev
-	rt.mu.Unlock()
-	if !adopted {
-		restoreChoice()
-	}
-	return checkErr
+	return err
 }
 
 func (s *Service) Resolve(ctx context.Context, libraryID string, keepLocal bool) error {

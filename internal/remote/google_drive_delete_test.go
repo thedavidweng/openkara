@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/thedavidweng/openkara/internal/config"
@@ -137,6 +138,13 @@ func TestGoogleDriveDeleteLibraryUsesRememberedObjectIDs(t *testing.T) {
 	duplicateSnapshot := fake.addFile(rootID, snapshotObject, []byte("duplicate snapshot"), "2024-01-03T00:00:00.000Z", "2026-01-01T00:00:00.000Z")
 	duplicateMedia := fake.addFile(mediaID, "owned-remembered.mp3", []byte("duplicate media"), "2024-01-03T00:00:00.000Z", "2026-01-01T00:00:00.000Z")
 
+	// Ownership does not resolve ambiguity. Only delete after explicit selection.
+	if err := provider.Delete(context.Background(), snapshotObject); !errors.Is(err, ErrChoiceNeeded) {
+		t.Fatalf("ambiguous delete: %v", err)
+	}
+	if err := svc.ChooseSnapshot(context.Background(), lib.ID, originalSnapshot); err != nil {
+		t.Fatal(err)
+	}
 	// Recreate the provider so deletion relies on ownership ids persisted in
 	// sync state, not ids still held by the uploading provider process.
 	restartedProvider := NewGoogleDriveProvider("OpenKara", staticTokenProvider("token"), rootProvider.client)

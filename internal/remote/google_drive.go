@@ -39,6 +39,8 @@ type GoogleDriveProvider struct {
 	client              *http.Client
 
 	stateMu        sync.Mutex
+	snapshotSet    []string
+	offered        map[string]string
 	objectIDs      map[string]string
 	ownedObjectIDs map[string]string
 	metaCache      map[string]cachedDriveMeta
@@ -103,7 +105,7 @@ func (p *GoogleDriveProvider) ReadRange(ctx context.Context, objectPath string, 
 	if err := ValidateObjectPath(objectPath); err != nil {
 		return nil, err
 	}
-	if id := p.rememberedObjectID(objectPath); id != "" {
+	if id := p.rememberedObjectID(objectPath); objectPath != snapshotObject && id != "" {
 		reader, err := p.readRangeByID(ctx, id, off, n)
 		if err == nil {
 			return reader, nil
@@ -326,6 +328,15 @@ func (p *GoogleDriveProvider) Delete(ctx context.Context, objectPath string) err
 	}
 	if err != nil {
 		return err
+	}
+	if objectPath == snapshotObject {
+		file, err := p.selectFile(objectPath, candidates)
+		if err != nil {
+			return err
+		}
+		if file.ID != id {
+			return nil
+		}
 	}
 	for _, file := range candidates {
 		if file.ID == id {

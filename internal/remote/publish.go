@@ -358,8 +358,24 @@ func (s *Service) publishRuntimeSerialized(ctx context.Context, rt *libraryRunti
 func (s *Service) publishRuntimeFromMediaRoot(ctx context.Context, rt *libraryRuntime, overwrite bool, mediaRootOverride string) error {
 	id := rt.library.ID
 	fail := func(err error) error {
-		s.setStatus(rt, StateOffline, err)
+		if errors.Is(err, ErrChoiceNeeded) {
+			s.markRuntimeChoiceNeeded(rt)
+		} else {
+			s.setStatus(rt, StateOffline, err)
+		}
 		return err
+	}
+	// Do not upload media before discovering that Drive needs a snapshot choice.
+	if p, ok := rt.store.(*GoogleDriveProvider); ok {
+		rt.mu.Lock()
+		paused := rt.state.ChoiceNeeded
+		rt.mu.Unlock()
+		if paused && !overwrite {
+			return fail(ErrChoiceNeeded)
+		}
+		if _, _, err := p.Stat(ctx, snapshotObject); err != nil && !errors.Is(err, ErrNotFound) {
+			return fail(err)
+		}
 	}
 	s.setStatus(rt, StatePublishing, nil)
 	dbRoot := s.dbRootFor(rt.library)
