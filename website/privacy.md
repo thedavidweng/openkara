@@ -7,7 +7,7 @@ description: Privacy Policy for the OpenKara website and the desktop, iPhone, an
 
 This policy explains what data the OpenKara website, desktop app, and iPhone and iPad app use, where that data is processed, and how users can remove it.
 
-**Last updated:** December 29, 2026
+**Last updated:** January 1, 2027
 
 ## Scope
 
@@ -41,9 +41,11 @@ OpenKara accesses local files only to provide app features requested by the user
 
 This section describes the OpenKara app for iPhone and iPad. Where it differs from the rest of this policy, this section applies to that app.
 
-The app has no account and shows no ads. It contains no analytics or tracking tools, and it does not send your music files anywhere. The project runs no server for it, so the project itself receives no data from the app.
+The app has no account and shows no ads. It contains no analytics or tracking tools, and it does not send your music files to an OpenKara server. The project runs no server for the app, so the project itself receives no data from it.
 
 **On your device.** The app stores its library in its own storage: songs, song details, covers, lyrics, playlists, and your settings. This data can be part of your device backup, including iCloud Backup if you use it.
+
+**Google Drive (read-only).** You can connect Google Drive to play songs and karaoke libraries stored there. The app asks for Google's read-only Drive permission and downloads the selected library, songs, and stems to your device. It does not write to or upload files to Google Drive. Google sees your account and the requests the app makes; the app stores only a refresh token in your device's Keychain, and disconnecting deletes that token and revokes Google's access. OpenKara's use of Google API information follows the Google API Services User Data Policy, including its Limited Use requirements.
 
 **Lyrics lookup.** When the app needs lyrics that are not stored with a song, it looks for them online. It sends the song's title, artist, album, and length to these services:
 
@@ -55,11 +57,11 @@ As with any internet request, each service also sees your IP address. The reques
 
 The app has no switch for this lookup yet. It does not look up a song that has no title or no artist. While your device is offline, nothing is sent.
 
-**Deleting your data.** Delete the app to remove its library and settings from your device. Copies in your device backups stay until you delete those backups.
+**Deleting your data.** Delete the app to remove its library, Google Drive connection, and settings from your device. Disconnecting Google Drive in the app removes the local token and revokes access where Google is reachable. Copies in your device backups stay until you delete those backups.
 
 ## Cloud Provider Data
 
-This section applies to the desktop app. The iPhone and iPad app does not connect to cloud storage.
+This section applies to the desktop app. The iPhone and iPad app connects only to Google Drive, as described above.
 
 When a user connects Google Drive, Dropbox, WebDAV, or another remote storage provider supported by OpenKara, the app accesses only the data required to browse, create, read, update, sync, or remove files that belong to that OpenKara remote library.
 
@@ -71,7 +73,7 @@ If OpenKara receives information from Google APIs, OpenKara's use and transfer o
 
 ## Credential Storage
 
-OpenKara stores sensitive remote-library credentials on the user's device using the operating system credential store where available, such as macOS Keychain, Windows Credential Manager, or the Linux system keyring.
+OpenKara stores sensitive remote-library credentials on the user's device using the operating system credential store where available, such as macOS Keychain, Windows Credential Manager, the Linux system keyring, or the iOS Keychain.
 
 Non-sensitive library registration metadata may be stored in the app's local configuration files so the user can reconnect to the same local or remote library later.
 
