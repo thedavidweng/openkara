@@ -873,6 +873,26 @@ func TestImportStalledDownloadFailsAndLeavesNoActiveTracks(t *testing.T) {
 	}
 }
 
+func TestSlowStorageIsNotADownloadStall(t *testing.T) {
+	const size = 4 << 20
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(make([]byte, size))
+	}))
+	t.Cleanup(server.Close)
+	f := newPipelineFixture(t, 1, nil, Options{HTTP: &http.Client{Timeout: 200 * time.Millisecond}})
+	slept := false
+	progress := func(int64, int64) {
+		if !slept {
+			slept = true
+			time.Sleep(400 * time.Millisecond)
+		}
+	}
+	var got bytes.Buffer
+	if err := f.service.transferMedia(context.Background(), "fixture", server.URL, nil, size, &got, progress); err != nil || got.Len() != size {
+		t.Fatalf("downloaded %d of %d bytes, err=%v", got.Len(), size, err)
+	}
+}
+
 func TestImportConflictsKeepPrefetchedDownloads(t *testing.T) {
 	f := newPipelineFixture(t, 12, nil, Options{})
 	if _, err := f.importPlaylist(); err != nil {
