@@ -53,7 +53,7 @@ func collectRemoteFiles(ctx context.Context, store Store) (map[string]ListedFile
 	err := store.ListFiles(ctx, "", 256, func(page []ListedFile) error {
 		for _, file := range page {
 			path := file.Path
-			if ValidateObjectPath(path) != nil {
+			if ValidateObjectPath(path) != nil || isIgnoredRemotePath(path) {
 				continue
 			}
 			if _, exists := files[path]; exists {

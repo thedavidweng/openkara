@@ -66,6 +66,17 @@ type Store interface {
 	ListFiles(ctx context.Context, folder string, pageSize int, yield func([]ListedFile) error) error
 }
 
+// isIgnoredRemotePath filters Finder metadata and other OS junk before it can
+// enter the remote file list, upload queue, or reconciliation state.
+func isIgnoredRemotePath(path string) bool {
+	for _, part := range strings.Split(path, "/") {
+		if part == ".DS_Store" || part == "Thumbs.db" || part == "__MACOSX" {
+			return true
+		}
+	}
+	return false
+}
+
 func ValidateObjectPath(path string) error {
 	if path == "" || strings.ContainsAny(path, "\\\x00") {
 		return fmt.Errorf("%w: invalid repository object path %q", ErrIntegrity, path)

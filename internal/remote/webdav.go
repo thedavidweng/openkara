@@ -361,6 +361,9 @@ func (p *WebDAVProvider) ListFiles(ctx context.Context, objectPath string, pageS
 			if !ok || relative == self || relative == "" {
 				continue
 			}
+			if isIgnoredRemotePath(relative) {
+				continue
+			}
 			prop := firstProp(response)
 			if prop.collection() {
 				dirs = append(dirs, relative)

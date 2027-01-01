@@ -48,6 +48,8 @@ func TestFilesystemListFilesRecursiveAndPaged(t *testing.T) {
 		"media/a.mp3":        "audio",
 		"media/nested/b.wav": "wav",
 		"stems/a/vocals.ogg": "stem",
+		".DS_Store":          "junk",
+		"media/.DS_Store":    "junk",
 	} {
 		path := filepath.Join(root, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -237,7 +239,9 @@ type fakeDriveListingObject struct {
 func TestGoogleDriveListFilesRecursiveDuplicatesAndPages(t *testing.T) {
 	objects := []fakeDriveListingObject{
 		{id: "root-file", name: "root.txt", parent: "root", mime: "text/plain", rev: "rev-root", size: 4},
+		{id: "ds", name: ".DS_Store", parent: "root", mime: "application/octet-stream", rev: "rev-ds", size: 18},
 		{id: "media", name: "media", parent: "root", mime: "application/vnd.google-apps.folder"},
+		{id: "media-ds", name: ".DS_Store", parent: "media", mime: "application/octet-stream", rev: "rev-mds", size: 18},
 		{id: "x2", name: "x.mp3", parent: "media", mime: "audio/mpeg", rev: "rev-x2", size: 12},
 		{id: "sub", name: "sub", parent: "media", mime: "application/vnd.google-apps.folder"},
 		{id: "x1", name: "x.mp3", parent: "media", mime: "audio/mpeg", rev: "rev-x1", size: 11},
@@ -301,6 +305,11 @@ func TestGoogleDriveListFilesRecursiveDuplicatesAndPages(t *testing.T) {
 	for _, file := range files {
 		counts[file.Path]++
 		revisions[file.Path] = append(revisions[file.Path], file.Revision)
+	}
+	for _, file := range files {
+		if strings.Contains(file.Path, ".DS_Store") {
+			t.Fatalf("ignored OS metadata listed: %#v", file)
+		}
 	}
 	for path, count := range map[string]int{"root.txt": 1, "media/x.mp3": 1, "media/sub/deep.flac": 1, "dup/a.txt": 1} {
 		if counts[path] != count {
