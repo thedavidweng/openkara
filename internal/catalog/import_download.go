@@ -203,6 +203,8 @@ func (s *Service) transferMedia(ctx context.Context, sourceID, rawURL string, he
 	for {
 		n, readErr := res.Body.Read(buf)
 		if n > 0 {
+			// Only a silent network counts as a stall, not slow storage.
+			timer.Stop()
 			if _, err := dst.Write(buf[:n]); err != nil {
 				return err
 			}
