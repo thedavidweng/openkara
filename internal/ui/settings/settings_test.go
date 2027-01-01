@@ -1670,6 +1670,7 @@ func TestSnapshotChoiceRowListsDriveCopies(t *testing.T) {
 	}
 	frame(t, tester)
 	confirm(false)
+	t.Logf("choice texts: %v", tester.Texts())
 	if dest := os.Getenv("OPENKARA_SNAPSHOT_TEST_PNG"); dest != "" {
 		f, err := os.Create(dest)
 		if err != nil {
@@ -1720,6 +1721,7 @@ func TestSnapshotChoiceIncomplete(t *testing.T) {
 			if c, ok := tester.AccessByRole(ui.RoleButton, "Use selected library"); !ok || !c.Disabled {
 				t.Fatal("previous selection should not be preselected")
 			}
+			t.Logf("failure texts: %v", tester.Texts())
 			if dest := os.Getenv("OPENKARA_SNAPSHOT_FAIL_PNG"); dest != "" {
 				f, err := os.Create(dest)
 				if err != nil {

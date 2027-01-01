@@ -1,6 +1,8 @@
 package settings
 
 import (
+	"time"
+
 	"cmp"
 	"context"
 	"errors"
@@ -176,6 +178,14 @@ func snapshotPicker(store *appstate.Store, theme uikit.Theme, lib model.Register
 	})
 }
 
+// timeText formats a modification time for the card details line.
+func timeText(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.Local().Format("2006-01-02 15:04")
+}
+
 func snapshotGrid(store *appstate.Store, t uikit.Theme, items []remote.ObjectChoice, width func() float32, selected *ui.Signal[string], busy *ui.Signal[bool], retry func()) {
 	if len(items) == 0 {
 		return
@@ -226,11 +236,28 @@ func snapshotCard(store *appstate.Store, t uikit.Theme, index int, c remote.Obje
 		suffix = string(rune('A'+(n-1)%26)) + suffix
 	}
 	name := tr(store, snapshotKey+"name", map[string]any{"suffix": suffix})
-	details := formatBytes(uint64(max(0, c.Size)))
+	size := formatBytes(uint64(max(0, c.Size)))
+	details := size
 	if !c.ModifiedTime.IsZero() {
 		details = tr(store, snapshotKey+"modified", map[string]any{
-			"time": c.ModifiedTime.Local().Format("2006-01-02 15:04"), "size": details,
+			"time": c.ModifiedTime.Local().Format("2006-01-02 15:04"), "size": size,
 		})
+	}
+	// A copy that could not be read has no song count. Its prominent line
+	// carries the reason instead, so nothing looks like a reading.
+	reason := ""
+	if c.Problem != "" {
+		reason = c.Problem
+		switch reason {
+		case "format", "download", "forbidden", "version":
+		default:
+			reason = "failed"
+		}
+		if when := timeText(c.ModifiedTime); when != "" {
+			details = tr(store, snapshotKey+"modified", map[string]any{"time": when, "size": size})
+		} else {
+			details = size
+		}
 	}
 	chosen := func() bool { return selected.Get() == c.ID }
 	ui.Column().Style(style.Width(0), style.Grow(1), style.MinWidth(0.01), style.Padding(16), style.Gap(12), style.Background(t.SurfaceMuted), style.Radius(18), style.BorderWidth(2), style.BorderColor(func() style.Color {
@@ -267,16 +294,11 @@ func snapshotCard(store *appstate.Store, t uikit.Theme, index int, c remote.Obje
 			ui.Text(details).Style(style.FontSize(14), style.TextColor(t.TextDim), style.Wrap(true))
 			if c.Problem == "" {
 				ui.Text(count).Style(style.FontSize(26), style.FontWeight(style.Bold), style.TextColor(t.Text))
+			} else {
+				ui.Text(tr(store, snapshotKey+reason)).Style(style.FontSize(17), style.FontWeight(style.Semibold), style.TextColor(t.Text), style.Wrap(true))
 			}
 		})
 		if c.Problem != "" {
-			reason := c.Problem
-			switch reason {
-			case "format", "download", "forbidden", "version":
-			default:
-				reason = "failed"
-			}
-			ui.Text(tr(store, snapshotKey+reason)).Style(style.FontSize(15), style.TextColor(t.Text), style.Wrap(true))
 			textButton(trd(store, "common.retry"), retry).Label(tr(store, snapshotKey+"retryCopy", map[string]any{"name": name})).Disabled(busy.Get)
 		} else if compare {
 			expanded := ui.NewSignal(true)
