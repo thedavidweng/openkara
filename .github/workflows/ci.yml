@@ -32,7 +32,7 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       - id: changes
-        uses: thedavidweng/.github/changes@205dc855d06e1dde491eb50989986c2417e95ca9 # v1.3.0
+        uses: thedavidweng/.github/changes@d6fb41291df3bed93a6510b3a612c58a04730caf # v1.3.2
         with:
           full-paths: '(^|/)go\.(mod|sum)$|_(windows|darwin|unix|other)(_[a-z0-9]+)?(_test)?\.go$|^internal/separator/(gpu_adapter_test|ort_purego)\.go$|\.(m|mm|swift|c|h|s)$|^scripts/build-macos-|^(native|packaging|build|resources)/|^(mise\.toml|mygo\.config\.ts)$'
           code-paths: '^\.github/workflows/cla\.yml$'
@@ -50,7 +50,7 @@ jobs:
 
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
 
-      - uses: thedavidweng/.github/go-cache@205dc855d06e1dde491eb50989986c2417e95ca9 # v1.3.0
+      - uses: thedavidweng/.github/go-cache@d6fb41291df3bed93a6510b3a612c58a04730caf # v1.3.2
 
       - name: Gate
         run: mise run gate
@@ -87,7 +87,7 @@ jobs:
           go-version-file: go.mod
           cache: false
 
-      - uses: thedavidweng/.github/go-cache@205dc855d06e1dde491eb50989986c2417e95ca9 # v1.3.0
+      - uses: thedavidweng/.github/go-cache@d6fb41291df3bed93a6510b3a612c58a04730caf # v1.3.2
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -131,7 +131,7 @@ jobs:
           go-version-file: go.mod
           cache: false
 
-      - uses: thedavidweng/.github/go-cache@205dc855d06e1dde491eb50989986c2417e95ca9 # v1.3.0
+      - uses: thedavidweng/.github/go-cache@d6fb41291df3bed93a6510b3a612c58a04730caf # v1.3.2
 
       - name: Vet
         run: go vet ./...
@@ -158,7 +158,7 @@ jobs:
 
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
 
-      - uses: thedavidweng/.github/go-cache@205dc855d06e1dde491eb50989986c2417e95ca9 # v1.3.0
+      - uses: thedavidweng/.github/go-cache@d6fb41291df3bed93a6510b3a612c58a04730caf # v1.3.2
 
       - name: Install dependencies
         run: |
@@ -205,6 +205,6 @@ jobs:
       actions: read # Find the last scheduled run that passed.
       issues: write # Open and close the failure issue.
     steps:
-      - uses: thedavidweng/.github/full-run-report@205dc855d06e1dde491eb50989986c2417e95ca9 # v1.3.0
+      - uses: thedavidweng/.github/full-run-report@d6fb41291df3bed93a6510b3a612c58a04730caf # v1.3.2
         with:
           needs: ${{ toJSON(needs) }}
