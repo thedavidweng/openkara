@@ -2,7 +2,7 @@
 
 Cross-platform karaoke app written in Go with a MyGo native UI and local AI stem separation.
 
-- Run `mise run gate` before push; never use `--no-verify` or `HK=0`. The gate checks `gofmt`, `go vet ./...`, and `go test -race -count=1 ./...`. CI also uses the phone page and the website demo in a real browser; run the first locally with `OPENKARA_TEST_BROWSER=1 go test ./internal/phone -run TestGuestBrowser`.
+- Run `mise run gate` before push; never use `--no-verify` or `HK=0`. The gate checks `gofmt`, `go vet ./...`, and `go test -race ./...`. CI also uses the phone page and the website demo in a real browser; run the first locally with `OPENKARA_TEST_BROWSER=1 go test ./internal/phone -run TestGuestBrowser`.
 - Implementation code is authoritative for behavior.
 - Build app artifacts with `go tool mygo build`; `mygo.config.ts` is the app version source, and release-please keeps it and `package.json` in sync.
 - Before changing `website/`, its dependencies in the root `package.json`, the demo, `main_js.go` or anything the browser preview builds, read [website/AGENTS.md](website/AGENTS.md).

@@ -25,7 +25,7 @@ node --run docs:dev    # website, after pnpm install
 ## Checks
 
 The pre-push hook runs `mise run gate`: `gofmt`, `go vet ./...`, and
-`go test -race -count=1 ./...`. Run it before opening a pull request. For
+`go test -race ./...`. Run it before opening a pull request. For
 website changes also run `node --run docs:check` and `node --run docs:build`.
 
 ## Pull Requests
