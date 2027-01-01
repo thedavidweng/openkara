@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.37.1](https://github.com/thedavidweng/openkara/compare/v0.37.0...v0.37.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **ui:** trim redundant settings text and stop layout shifts ([#967](https://github.com/thedavidweng/openkara/issues/967)) ([aa43c9a](https://github.com/thedavidweng/openkara/commit/aa43c9ae2db270a8a70202846554c3e798818260))
+
 ## [0.37.0](https://github.com/thedavidweng/openkara/compare/v0.36.0...v0.37.0) (2027-01-01)
 
 
