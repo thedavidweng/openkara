@@ -282,6 +282,7 @@ func webDAVErrorText(store *appstate.Store, err error) string {
 
 type addCloudCandidateResult struct {
 	remoteID     string
+	prior        *model.LibraryRegistrySnapshot
 	choiceNeeded bool
 	choices      []remote.ObjectChoice
 	err          error
@@ -367,6 +368,14 @@ func addCloudCandidate(store *appstate.Store, flow *cloudLibraryFlow, candidate 
 			}
 			candidate = created
 		}
+		var prior *model.LibraryRegistrySnapshot
+		if store.Services.Library != nil {
+			before, err := store.Services.Library.RegistrySnapshot(ctx)
+			if err != nil {
+				return addCloudCandidateResult{err: err}, nil
+			}
+			prior = &before
+		}
 		snapshot, err := store.Services.Remote.AddRemoteLibrary(ctx, candidate, cfg)
 		if err != nil {
 			return addCloudCandidateResult{err: err}, nil
@@ -375,18 +384,18 @@ func addCloudCandidate(store *appstate.Store, flow *cloudLibraryFlow, candidate 
 		if snapshot.ActiveLibraryID != nil {
 			remoteID = *snapshot.ActiveLibraryID
 		}
-		if mirrorSourceID != "" {
+		var choiceNeeded bool
+		var choices []remote.ObjectChoice
+		if remoteID != "" {
+			choiceNeeded, choices = remoteConnectSnapshotChoices(ctx, store.Services.Remote, remoteID)
+		}
+		if !choiceNeeded && mirrorSourceID != "" {
 			if remoteID == "" {
 				return addCloudCandidateResult{err: errors.New("remote library id missing")}, nil
 			}
 			if err := store.Services.Remote.MirrorLocalLibrary(ctx, mirrorSourceID, remoteID); err != nil {
 				return addCloudCandidateResult{remoteID: remoteID, err: err}, nil
 			}
-		}
-		var choiceNeeded bool
-		var choices []remote.ObjectChoice
-		if remoteID != "" {
-			choiceNeeded, choices = remoteConnectSnapshotChoices(ctx, store.Services.Remote, remoteID)
 		}
 		// The user may have switched libraries while this ran; the choices
 		// then belong to a library that is no longer active.
@@ -395,7 +404,7 @@ func addCloudCandidate(store *appstate.Store, flow *cloudLibraryFlow, candidate 
 				choiceNeeded, choices = false, nil
 			}
 		}
-		return addCloudCandidateResult{remoteID: remoteID, choiceNeeded: choiceNeeded, choices: choices}, nil
+		return addCloudCandidateResult{remoteID: remoteID, choiceNeeded: choiceNeeded, choices: choices, prior: prior}, nil
 	}, func(value any) {
 		flow.busy.Set(false)
 		result, _ := value.(addCloudCandidateResult)
@@ -406,10 +415,12 @@ func addCloudCandidate(store *appstate.Store, flow *cloudLibraryFlow, candidate 
 		if result.choiceNeeded {
 			if len(result.choices) > 0 {
 				store.RemoteState.Set(remote.StateChoiceNeeded)
-				store.RemoteSnapshotChoices.Set(&appstate.RemoteSnapshotChoiceSet{LibraryID: result.remoteID, Choices: result.choices})
+				store.RemoteSnapshotChoices.Set(&appstate.RemoteSnapshotChoiceSet{LibraryID: result.remoteID, Choices: result.choices, Prior: result.prior})
 			}
 			store.RefreshLibrary()
-			store.RefreshRemote()
+			if len(result.choices) == 0 {
+				store.RefreshRemote()
+			}
 			if flow.done != nil {
 				flow.done()
 			}

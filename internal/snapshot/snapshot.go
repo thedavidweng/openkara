@@ -105,7 +105,7 @@ func Compare(ctx context.Context, reader Reader, dir string) ([]Candidate, error
 		return nil, err
 	}
 	candidates := make([]Candidate, len(sources))
-	songs := make([]map[string]string, len(sources))
+	songs := make([]SongSet, len(sources))
 	partial := false
 	for i, source := range sources {
 		if err := ctx.Err(); err != nil {
@@ -117,14 +117,14 @@ func Compare(ctx context.Context, reader Reader, dir string) ([]Candidate, error
 			defer os.Remove(path)
 		}
 		if readErr != nil {
-			candidate.Problem = problemOf(readErr)
+			candidate.Problem = ProblemOf(readErr)
 			partial = true
 			candidates[i] = candidate
 			continue
 		}
-		titles, titlesErr := readTitles(ctx, path)
+		titles, titlesErr := ReadTitles(ctx, path)
 		if titlesErr != nil {
-			candidate.Problem = problemOf(titlesErr)
+			candidate.Problem = ProblemOf(titlesErr)
 			partial = true
 			candidates[i] = candidate
 			continue
@@ -133,7 +133,7 @@ func Compare(ctx context.Context, reader Reader, dir string) ([]Candidate, error
 		songs[i] = titles
 		candidates[i] = candidate
 	}
-	markUnique(candidates, songs, partial)
+	MarkUnique(candidates, songs, partial)
 	return candidates, nil
 }
 
@@ -145,7 +145,7 @@ func compareWith(ctx context.Context, reader Reader, dir string, previous []Cand
 		return nil, err
 	}
 	candidates := make([]Candidate, len(sources))
-	songs := make([]map[string]string, len(sources))
+	songs := make([]SongSet, len(sources))
 	partial := false
 	for i, source := range sources {
 		if err := ctx.Err(); err != nil {
@@ -168,14 +168,14 @@ func compareWith(ctx context.Context, reader Reader, dir string, previous []Cand
 			defer os.Remove(path)
 		}
 		if readErr != nil {
-			candidate.Problem = problemOf(readErr)
+			candidate.Problem = ProblemOf(readErr)
 			partial = true
 			candidates[i] = candidate
 			continue
 		}
-		titles, titlesErr := readTitles(ctx, path)
+		titles, titlesErr := ReadTitles(ctx, path)
 		if titlesErr != nil {
-			candidate.Problem = problemOf(titlesErr)
+			candidate.Problem = ProblemOf(titlesErr)
 			partial = true
 			candidates[i] = candidate
 			continue
@@ -193,7 +193,7 @@ func compareWith(ctx context.Context, reader Reader, dir string, previous []Cand
 			}
 		}
 	}
-	markUnique(candidates, songs, partial)
+	MarkUnique(candidates, songs, partial)
 	return candidates, nil
 }
 
@@ -251,9 +251,16 @@ func Verify(ctx context.Context, reader Reader, chosen Candidate) error {
 // Revision exposes the compared file version so callers can store it.
 func (c Candidate) Revision() string { return c.revision }
 
-// markUnique records which songs only one candidate has. When any candidate
-// failed, no unique list is published: the answer would be wrong.
-func markUnique(candidates []Candidate, songs []map[string]string, partial bool) {
+// SongSet holds the songs of one candidate copy, keyed by the stable song
+// hash. A nil set means the copy could not be read.
+type SongSet map[string]string
+
+// MarkUnique records which songs only one candidate has.
+//
+// Songs are compared by hash, never by title or by how many songs a copy
+// holds. When any candidate failed, no unique list is published: the answer
+// would be wrong.
+func MarkUnique(candidates []Candidate, songs []SongSet, partial bool) {
 	frequency := map[string]int{}
 	for _, titles := range songs {
 		for hash := range titles {
@@ -284,8 +291,16 @@ func markUnique(candidates []Candidate, songs []map[string]string, partial bool)
 	}
 }
 
-// readTitles lists the songs of one library copy by their stable hash.
-func readTitles(ctx context.Context, path string) (map[string]string, error) {
+// ReadTitles lists the songs of one library copy by their stable hash.
+//
+// The map key is the song hash, so callers compare copies by identity rather
+// than by title or by how many songs a copy happens to hold.
+func ReadTitles(ctx context.Context, path string) (SongSet, error) {
+	// Reject an unknown or newer schema before opening the file, so a copy
+	// this build cannot read is reported instead of being migrated.
+	if err := Validate(ctx, path); err != nil {
+		return nil, err
+	}
 	db, err := cache.Open(path)
 	if err != nil {
 		return nil, ErrFormat
@@ -295,7 +310,7 @@ func readTitles(ctx context.Context, path string) (map[string]string, error) {
 	if err != nil {
 		return nil, ErrFormat
 	}
-	titles := make(map[string]string, len(list))
+	titles := make(SongSet, len(list))
 	for _, song := range list {
 		title := song.Hash
 		if song.Title != nil && *song.Title != "" {
@@ -309,8 +324,8 @@ func readTitles(ctx context.Context, path string) (map[string]string, error) {
 	return titles, nil
 }
 
-// problemOf maps a reader error to a stable problem value.
-func problemOf(err error) Problem {
+// ProblemOf maps a reader error to a stable problem value.
+func ProblemOf(err error) Problem {
 	switch {
 	case errors.Is(err, ErrForbidden):
 		return ProblemForbidden

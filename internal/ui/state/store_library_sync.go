@@ -157,7 +157,11 @@ func remoteLibraries(libraries []model.RegisteredLibrary) []model.RegisteredLibr
 	return remote
 }
 
-func (s *Store) RefreshRemote() {
+func (s *Store) RefreshRemote() { s.RefreshRemoteAfterSwitch("", nil) }
+
+// RefreshRemoteAfterSwitch records the rollback target only when this switch
+// leads directly to an unresolved duplicate prompt.
+func (s *Store) RefreshRemoteAfterSwitch(target string, prior *model.LibraryRegistrySnapshot) {
 	service := s.services().Remote
 	if service == nil {
 		return
@@ -182,8 +186,11 @@ func (s *Store) RefreshRemote() {
 					if choicesErr != nil {
 						out.state = remote.StateOffline
 						out.lastError = choicesErr.Error()
-					} else if len(choices) > 1 {
+					} else if len(choices) > 0 {
 						out.snapshotChoices = &RemoteSnapshotChoiceSet{LibraryID: active.ID, Choices: choices}
+						if active.ID == target {
+							out.snapshotChoices.Prior = prior
+						}
 					}
 				}
 				out.reconcile, _ = service.ReconcileStatus(active.ID)
@@ -194,6 +201,9 @@ func (s *Store) RefreshRemote() {
 		s.RemoteState.Set(status.state)
 		s.RemoteError.Set(status.lastError)
 		s.RemoteReauthorizationNeeded.Set(status.reauthorizationNeeded)
+		if prev := s.RemoteSnapshotChoices.Peek(); prev != nil && status.snapshotChoices != nil && prev.LibraryID == status.snapshotChoices.LibraryID && status.snapshotChoices.Prior == nil {
+			status.snapshotChoices.Prior = prev.Prior
+		}
 		s.RemoteSnapshotChoices.Set(status.snapshotChoices)
 		s.RemoteReconcile.Set(status.reconcile)
 		s.RemoteCacheStats.Set(status.stats)

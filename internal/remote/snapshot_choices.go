@@ -3,7 +3,6 @@ package remote
 import (
 	"context"
 	"crypto/md5"
-	"database/sql"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/thedavidweng/openkara/internal/cache"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/snapshot"
 )
 
 // A lookup cache hit alone is never consent to sync a duplicate snapshot.
@@ -72,6 +72,8 @@ func (p *GoogleDriveProvider) offerMatches(files []driveFile) bool {
 }
 
 // Inspect isolated copies without running migrations on an unknown schema.
+// The shared snapshot package owns the rules so the desktop app and the
+// mobile app always describe a candidate the same way.
 var supportedSnapshotVersion = sync.OnceValues(func() (int, error) {
 	db, err := cache.Open(":memory:")
 	if err != nil {
@@ -80,51 +82,37 @@ var supportedSnapshotVersion = sync.OnceValues(func() (int, error) {
 	defer db.Close()
 	var v int
 	err = db.QueryRow("PRAGMA user_version").Scan(&v)
-	return v, err
+	if err != nil {
+		return 0, err
+	}
+	if v != snapshot.SupportedSchemaVersion {
+		// The build understands a different schema than the cache package
+		// reports; the stricter of the two wins.
+		return min(v, snapshot.SupportedSchemaVersion), nil
+	}
+	return v, nil
 })
 
+// previewSong is one song of a downloaded copy, identified by its hash.
 type previewSong struct{ hash, label string }
 
+// inspectSongs lists the songs of one downloaded copy by their stable hash.
 func inspectSongs(ctx context.Context, path string) ([]previewSong, string) {
-	db, err := sql.Open("sqlite", cache.SQLiteDSN(path))
+	songs, err := snapshot.ReadTitles(ctx, path)
 	if err != nil {
-		return nil, "format"
+		return nil, string(snapshot.ProblemOf(err))
 	}
-	defer db.Close()
-	db.SetMaxOpenConns(1)
-	var version int
-	var check string
-	if db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version) != nil {
-		return nil, "format"
+	out := make([]previewSong, 0, len(songs))
+	for hash, label := range songs {
+		out = append(out, previewSong{hash, label})
 	}
-	supported, err := supportedSnapshotVersion()
-	if err != nil || version > supported {
-		return nil, "version"
-	}
-	if db.QueryRowContext(ctx, "PRAGMA quick_check").Scan(&check) != nil || check != "ok" {
-		return nil, "format"
-	}
-	rows, err := db.QueryContext(ctx, `SELECT hash,coalesce(title,''),coalesce(artist,'') FROM songs ORDER BY imported_at DESC, hash`)
-	if err != nil {
-		return nil, "format"
-	}
-	defer rows.Close()
-	var songs []previewSong
-	for rows.Next() {
-		var hash, title, artist string
-		if rows.Scan(&hash, &title, &artist) != nil {
-			return nil, "format"
+	slices.SortFunc(out, func(a, b previewSong) int {
+		if a.hash != b.hash {
+			return strings.Compare(a.hash, b.hash)
 		}
-		label := strings.TrimSpace(title)
-		if artist = strings.TrimSpace(artist); artist != "" && label != "" {
-			label += " — " + artist
-		}
-		songs = append(songs, previewSong{hash, label})
-	}
-	if rows.Err() != nil {
-		return nil, "format"
-	}
-	return songs, ""
+		return strings.Compare(a.label, b.label)
+	})
+	return out, ""
 }
 
 func removePreview(path string) { _ = os.Remove(path); _ = removeSQLiteSidecars(path) }
@@ -163,8 +151,7 @@ func (p *GoogleDriveProvider) previewSnapshots(ctx context.Context, files []driv
 	for _, f := range files {
 		byID[f.ID] = f
 	}
-	songs := make([][]previewSong, len(choices))
-	frequency := map[string]int{}
+	songs := make([]snapshot.SongSet, len(choices))
 	partial := false
 	for i := range choices {
 		c := &choices[i]
@@ -178,11 +165,24 @@ func (p *GoogleDriveProvider) previewSnapshots(ctx context.Context, files []driv
 		c.Problem = problem
 		partial = partial || problem != ""
 		c.Count = len(list)
-		songs[i] = list
+		set := snapshot.SongSet{}
 		for _, song := range list {
-			frequency[song.hash]++
+			set[song.hash] = song.label
 		}
+		songs[i] = set
 	}
+	// The shared snapshot package owns the comparison rules, so the desktop
+	// app and the mobile app describe a copy in exactly the same way.
+	shared := make([]snapshot.Candidate, len(choices))
+	for i, c := range choices {
+		shared[i] = snapshot.Candidate{ID: c.ID, Count: c.Count}
+	}
+	snapshot.MarkUnique(shared, songs, partial)
+	for i := range choices {
+		choices[i].Unique = shared[i].Unique
+		choices[i].Partial = shared[i].Partial
+	}
+
 	p.stateMu.Lock()
 	defer p.stateMu.Unlock()
 	p.offered = snapshotRevisions(files)
@@ -192,14 +192,7 @@ func (p *GoogleDriveProvider) previewSnapshots(ctx context.Context, files []driv
 		c.Changed = len(p.snapshotSet) > 0 && !matches
 		c.Selected = matches && p.objectIDs[snapshotObject] == c.ID
 		c.Partial = partial
-		if partial {
-			continue
-		}
-		for _, song := range songs[i] {
-			if frequency[song.hash] == 1 && song.label != "" {
-				c.Unique = append(c.Unique, song.label)
-			}
-		}
+
 	}
 	return nil
 }
