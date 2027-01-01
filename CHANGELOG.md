@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.38.0](https://github.com/thedavidweng/openkara/compare/v0.37.1...v0.38.0) (2027-01-01)
+
+
+### Features
+
+* **website:** add a Chinese landing page at /zh/ ([a64fb3c](https://github.com/thedavidweng/openkara/commit/a64fb3c1f4b8679ddf61f2c4358e085d4967d780))
+
+
+### Documentation
+
+* **website:** add the support email address ([edf0fb8](https://github.com/thedavidweng/openkara/commit/edf0fb8c809a8ea9e974debc1e39a102575a3b0e))
+* **website:** cover mobile Google Drive access in privacy and support ([71ed81b](https://github.com/thedavidweng/openkara/commit/71ed81b57b16caf6b8cde153f6fcaa3492dd1d28))
+* **website:** cover the iPhone and iPad app in the privacy policy and add a support page ([b5cf6ed](https://github.com/thedavidweng/openkara/commit/b5cf6ed597de6fcf1df4a78e101d481446a75c08))
+* **website:** link pages with their served trailing-slash paths ([2fdafee](https://github.com/thedavidweng/openkara/commit/2fdafee18521921b324daaacbeb46c995a93fe1a))
+
 ## [0.37.1](https://github.com/thedavidweng/openkara/compare/v0.37.0...v0.37.1) (2027-01-01)
 
 
