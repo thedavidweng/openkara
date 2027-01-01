@@ -69,6 +69,8 @@ type remoteStatusSnapshot struct {
 type RemoteSnapshotChoiceSet struct {
 	LibraryID string
 	Choices   []remote.ObjectChoice
+	// Prior is populated only while connecting a library that requires a choice.
+	Prior *model.LibraryRegistrySnapshot
 }
 
 type StreamingImportState struct {

@@ -20,6 +20,12 @@ type ObjectChoice struct {
 	ID           string
 	Size         int64
 	ModifiedTime time.Time
+	Count        int
+	Unique       []string
+	Partial      bool
+	Problem      string
+	Selected     bool
+	Changed      bool
 }
 
 type driveFolderSet struct {
@@ -539,7 +545,11 @@ func (p *GoogleDriveProvider) selectFile(objectPath string, candidates []driveFi
 	if len(candidates) == 0 {
 		return driveFile{}, ErrNotFound
 	}
-	if remembered := p.rememberedObjectID(objectPath); remembered != "" {
+	remembered := p.rememberedObjectID(objectPath)
+	if objectPath == snapshotObject && p.snapshotChanged(candidates) {
+		return driveFile{}, &driveAmbiguityError{objectPath: objectPath, files: append([]driveFile(nil), candidates...)}
+	}
+	if remembered != "" {
 		for _, file := range candidates {
 			if file.ID == remembered {
 				return file, nil
@@ -567,7 +577,7 @@ func (p *GoogleDriveProvider) selectFile(objectPath string, candidates []driveFi
 }
 
 func (p *GoogleDriveProvider) fileCandidates(ctx context.Context, objectPath string) ([]driveFile, error) {
-	return p.fileCandidatesMode(ctx, objectPath, true)
+	return p.fileCandidatesMode(ctx, objectPath, objectPath != snapshotObject)
 }
 
 func (p *GoogleDriveProvider) fileCandidatesMode(ctx context.Context, objectPath string, useFolderCache bool) ([]driveFile, error) {
@@ -602,6 +612,10 @@ func (p *GoogleDriveProvider) fileCandidatesMode(ctx context.Context, objectPath
 
 func (p *GoogleDriveProvider) findFile(ctx context.Context, objectPath string) (driveFile, error) {
 	files, err := p.fileCandidates(ctx, objectPath)
+	// A missing pinned set must not turn a sync into an implicit create.
+	if objectPath == snapshotObject && errors.Is(err, ErrNotFound) && p.snapshotChanged(nil) {
+		return driveFile{}, ErrChoiceNeeded
+	}
 	if err != nil {
 		return driveFile{}, err
 	}
@@ -634,6 +648,11 @@ func (p *GoogleDriveProvider) ObjectChoices(ctx context.Context, objectPath stri
 			}
 		}
 	}
+	if objectPath == snapshotObject && (len(files) > 1 || p.snapshotChanged(files)) {
+		if err := p.previewSnapshots(ctx, files, out); err != nil {
+			return nil, err
+		}
+	}
 	return out, nil
 }
 
@@ -645,7 +664,14 @@ func (p *GoogleDriveProvider) ChooseObject(ctx context.Context, objectPath, id s
 	}
 	for _, file := range files {
 		if file.ID == id {
-			p.rememberObjectID(objectPath, id)
+			if objectPath == snapshotObject {
+				if !p.offerMatches(files) {
+					return ErrChoiceNeeded
+				}
+				p.pinSnapshot(files, id)
+			} else {
+				p.rememberObjectID(objectPath, id)
+			}
 			return nil
 		}
 	}

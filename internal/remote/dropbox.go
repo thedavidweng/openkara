@@ -329,7 +329,7 @@ func (p *DropboxProvider) ListFiles(ctx context.Context, objectPath string, page
 				continue
 			}
 			relative, ok := dropboxRelativePath(p.RootPath, entry.PathDisplay)
-			if !ok {
+			if !ok || isIgnoredRemotePath(relative) {
 				continue
 			}
 			page = append(page, ListedFile{Path: relative, Size: entry.Size, Revision: entry.Rev})

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/thedavidweng/openkara/internal/accesstest"
 	"github.com/thedavidweng/openkara/internal/app"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/credentials"
@@ -1643,45 +1645,101 @@ func TestSnapshotChoiceRowListsDriveCopies(t *testing.T) {
 	})
 	store.RemoteState.Set(remote.StateChoiceNeeded)
 	modified := time.Date(2024, 1, 2, 15, 4, 0, 0, time.UTC)
-	choices := []remote.ObjectChoice{{ID: "newer", Size: 1536, ModifiedTime: modified}, {ID: "older", Size: 5, ModifiedTime: modified.Add(-24 * time.Hour)}}
+	choices := []remote.ObjectChoice{
+		{ID: "older", Size: 3040870, ModifiedTime: modified.Add(-24 * time.Hour), Count: 38, Unique: []string{"Evening Rain — Stella Moss", "The Harbor — Indigo Bay"}},
+		{ID: "newer", Size: 4506000, ModifiedTime: modified, Count: 38, Unique: []string{"Moonlit Hills — June Smith", "Warm Light — City Birds"}},
+	}
 	store.RemoteSnapshotChoices.Set(&appstate.RemoteSnapshotChoiceSet{LibraryID: active, Choices: choices})
 	tester := openSettings(t, store)
-	if !tester.HasText("Google Drive contains more than one openkara.db in this folder. Choose which copy this library should use.") {
-		t.Fatalf("snapshot choice explanation missing; texts: %v", tester.Texts())
-	}
-	for _, choice := range choices {
-		if !tester.HasText(snapshotChoiceDetails(choice)) {
-			t.Fatalf("snapshot choice details %q missing; texts: %v", snapshotChoiceDetails(choice), tester.Texts())
+	tester.Advance(time.Second)
+	accesstest.Check(t, tester)
+	for _, want := range []string{"Choose a library to use", "Moonlit Hills", "Indigo Bay", "38 songs", modified.Local().Format("2006-01-02 15:04")} {
+		if !tester.HasText(want) {
+			t.Fatalf("missing %s in %v", want, tester.Texts())
 		}
 	}
-	if tester.HasText("Keep this computer's changes") || tester.HasText("Choose which version to keep. Neither choice affects playback.") {
-		t.Fatalf("conflict copy shown for duplicate snapshot choice; texts: %v", tester.Texts())
+	confirm := func(disabled bool) {
+		t.Helper()
+		if c, ok := tester.AccessByRole(ui.RoleButton, "Use selected library"); !ok || c.Disabled != disabled {
+			t.Fatalf("unexpected confirm: %+v", c)
+		}
 	}
-	titleBounds, ok := tester.Find("Drive")
-	if !ok {
-		t.Fatalf("library title bounds missing")
+	confirm(true)
+	if err := tester.Click("Library A"); err != nil {
+		t.Fatal(err)
 	}
-	activeBounds, ok := tester.Find("Active")
-	if !ok {
-		t.Fatalf("active bounds missing")
+	frame(t, tester)
+	confirm(false)
+	t.Logf("choice texts: %v", tester.Texts())
+	if dest := os.Getenv("OPENKARA_SNAPSHOT_TEST_PNG"); dest != "" {
+		f, err := os.Create(dest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := png.Encode(f, tester.Image()); err != nil {
+			t.Fatal(err)
+		}
 	}
-	moreBounds, ok := tester.Find("More actions for Drive")
-	if !ok {
-		t.Fatalf("more-action bounds missing")
+	if err := tester.Click("Songs only in this library · 2 · Library A"); err != nil {
+		t.Fatal(err)
 	}
-	choiceBounds, ok := tester.Find(snapshotChoiceDetails(choices[0]))
-	if !ok {
-		t.Fatalf("snapshot choice bounds missing")
+	frame(t, tester)
+	confirm(false)
+	if tester.HasText("Moonlit Hills") || !tester.HasText("Indigo Bay") {
+		t.Fatal("disclosure must affect only its own library")
 	}
-	if activeBounds.Y-titleBounds.Y > 32 || moreBounds.Y-titleBounds.Y > 32 {
-		t.Fatalf("header controls moved down with snapshot choices: title=%v active=%v more=%v", titleBounds, activeBounds, moreBounds)
+	if err := tester.Click("Cancel"); err != nil {
+		t.Fatal(err)
 	}
-	if choiceBounds.Y < moreBounds.Y+moreBounds.H {
-		t.Fatalf("snapshot choices are not below the header row: choice=%v more=%v", choiceBounds, moreBounds)
+	tester.Advance(time.Second)
+	if tester.HasText("Use selected library") || !tester.HasText("Choose another library") || store.RemoteSnapshotChoices.Peek() == nil {
+		t.Fatal("cancel should preserve unresolved choices")
 	}
-	label := "Use this copy · " + snapshotChoiceDetails(choices[0])
-	if err := tester.Click(label); err != nil {
-		t.Fatalf("choose snapshot copy %q: %v", label, err)
+}
+
+func TestSnapshotChoiceIncomplete(t *testing.T) {
+	for _, problem := range []string{"forbidden", "download", "format", "version"} {
+		t.Run(problem, func(t *testing.T) {
+			store := testStore(t)
+			id := "fixture"
+			provider := model.RemoteProviderGoogleDrive
+			lib := model.RegisteredLibrary{ID: id, Kind: model.LibraryKindRemote, Provider: &provider, RemotePathDisplay: "Demo"}
+			choices := []remote.ObjectChoice{{ID: "3", Problem: problem}, {ID: "1", Count: 1, Unique: []string{"Unconfirmed"}}, {ID: "2", Count: 5, Selected: true}}
+			store.RemoteState.Set(remote.StateChoiceNeeded)
+			store.RemoteSnapshotChoices.Set(&appstate.RemoteSnapshotChoiceSet{LibraryID: id, Choices: choices})
+			tester := ui.NewTester(func() { snapshotPicker(store, themeOf(store), lib) }, 1100, 800)
+			defer tester.Close()
+			tester.Advance(time.Second)
+			accesstest.Check(t, tester)
+			if !tester.HasText("1 song") || !tester.HasText("5 songs") || tester.HasText("0 songs") || tester.HasText("Unconfirmed") || !tester.HasText(tr(store, snapshotKey+problem)) {
+				t.Fatalf("incorrect incomplete comparison: %v", tester.Texts())
+			}
+			if r, ok := tester.AccessByRole(ui.RoleButton, "Retry · Library C"); !ok || r.Disabled {
+				t.Fatal("missing retry")
+			}
+			if c, ok := tester.AccessByRole(ui.RoleButton, "Use selected library"); !ok || !c.Disabled {
+				t.Fatal("previous selection should not be preselected")
+			}
+			t.Logf("failure texts: %v", tester.Texts())
+			if dest := os.Getenv("OPENKARA_SNAPSHOT_FAIL_PNG"); dest != "" {
+				f, err := os.Create(dest)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer f.Close()
+				if err := png.Encode(f, tester.Image()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := tester.Click("Library B"); err != nil {
+				t.Fatal(err)
+			}
+			frame(t, tester)
+			if c, ok := tester.AccessByRole(ui.RoleButton, "Use selected library"); !ok || c.Disabled {
+				t.Fatal("readable library must be usable")
+			}
+		})
 	}
 }
 

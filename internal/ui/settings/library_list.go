@@ -11,7 +11,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
-	"github.com/thedavidweng/openkara/internal/remote"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
@@ -175,51 +174,8 @@ func libraryRow(store *appstate.Store, theme uikit.Theme, lib model.RegisteredLi
 				})
 			})
 		})
-		ui.Show(func() bool { return len(remoteSnapshotChoicesFor(store, lib, active())) != 0 }, func() {
-			ui.Column().Style(style.Width(style.Fill), style.Gap(6), style.Padding(6, 0, 0, 0)).Children(func() {
-				ui.Text(trd(store, "settings.library.snapshotChoiceNeeded")).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.Text), style.LineHeight(1.25))
-				ui.Column().Style(style.Width(style.Fill), style.BorderWidth(1), style.BorderColor(theme.Border), style.Radius(8)).Children(func() {
-					ui.For(func() []remote.ObjectChoice { return remoteSnapshotChoicesFor(store, lib, active()) }, func(choice remote.ObjectChoice) string { return choice.ID }, func(choice remote.ObjectChoice) {
-						ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12), style.Padding(4, 4, 4, 10)).Children(func() {
-							ui.Text(snapshotChoiceDetails(choice)).Style(style.Grow(1), style.FontSize(theme.Type.Caption+1), style.TextColor(theme.Text))
-							textButton(trd(store, "settings.library.useSnapshotCopy"), func() { chooseRemoteSnapshot(store, lib.ID, choice.ID) }).Label(func() string {
-								store.Locale.Get()
-								return tr(store, "settings.library.useSnapshotCopy") + " · " + snapshotChoiceDetails(choice)
-							})
-						})
-					})
-				})
-			})
-		})
+		ui.Show(active, func() { snapshotPicker(store, theme, lib) })
 	})
-}
-
-func remoteSnapshotChoicesFor(store *appstate.Store, lib model.RegisteredLibrary, active bool) []remote.ObjectChoice {
-	if !active || store.RemoteState.Get() != remote.StateChoiceNeeded {
-		return nil
-	}
-	set := store.RemoteSnapshotChoices.Get()
-	if set == nil || set.LibraryID != lib.ID {
-		return nil
-	}
-	return set.Choices
-}
-
-func snapshotChoiceDetails(choice remote.ObjectChoice) string {
-	parts := []string{formatBytes(uint64(max(choice.Size, 0)))}
-	if !choice.ModifiedTime.IsZero() {
-		parts = append(parts, choice.ModifiedTime.Local().Format("2006-01-02 15:04"))
-	}
-	return strings.Join(parts, " · ")
-}
-
-func chooseRemoteSnapshot(store *appstate.Store, libraryID, fileID string) {
-	if store.Services == nil || store.Services.Remote == nil {
-		return
-	}
-	svcTask(store, "settings.library.useSnapshotCopy", func(ctx context.Context) error {
-		return store.Services.Remote.ChooseSnapshot(ctx, libraryID, fileID)
-	}, func() { store.RefreshRemote(); store.RefreshLibrary() })
 }
 
 func remoteSnapshotChoicePending(store *appstate.Store) bool {
@@ -235,10 +191,11 @@ func selectLibrary(store *appstate.Store, id string) {
 	if store.Services == nil || store.Services.Library == nil {
 		return
 	}
+	prior := store.LibraryStatus.Peek().Registry
 	svcTask(store, "settings.library.use", func(ctx context.Context) error {
 		_, err := store.Services.Library.SelectLibrary(ctx, &id)
 		return err
-	}, func() { store.RefreshLibrary(); store.RefreshRemote() })
+	}, func() { store.RefreshLibrary(); store.RefreshRemoteAfterSwitch(id, &prior) })
 }
 
 func refreshRemoteLibrary(store *appstate.Store, id string, integrity *ui.Signal[*model.IntegrityReport]) {

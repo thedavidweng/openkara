@@ -365,10 +365,10 @@ func TestGoogleDriveSnapshotDuplicatesRequireExplicitChoice(t *testing.T) {
 		t.Fatalf("chosen snapshot rev=%q size=%d err=%v", rev, size, err)
 	}
 
-	// A newer duplicate must not steal an object whose Drive ID is remembered.
+	// Changing the set requires a fresh decision.
 	newer := fake.addFile("root", snapshotObject, []byte("newer"), "2024-01-03T00:00:00.000Z", "2026-01-01T00:00:00.000Z")
 	rev, _, err = provider.Stat(ctx, snapshotObject)
-	if err != nil || rev == "rev-"+newer || rev != "rev-"+right {
+	if !errors.Is(err, ErrChoiceNeeded) {
 		t.Fatalf("remembered snapshot rev=%q err=%v, newer=%s wrong=%s", rev, err, newer, wrong)
 	}
 }
@@ -485,14 +485,18 @@ func TestGoogleDriveRememberedChoiceSurvivesRuntimeRecreation(t *testing.T) {
 	svc.mu.Lock()
 	delete(svc.libs, lib.ID)
 	svc.mu.Unlock()
-	newer := fake.addFile("root", snapshotObject, []byte("newer"), "2024-01-03T00:00:00.000Z", "2026-01-01T00:00:00.000Z")
+
 	rt, err := svc.runtimeFor(ctx, lib)
 	if err != nil {
 		t.Fatal(err)
 	}
 	rev, _, err := rt.store.Stat(ctx, snapshotObject)
-	if err != nil || rev != "rev-"+right || rev == "rev-"+newer {
-		t.Fatalf("reloaded remembered snapshot rev=%q err=%v, right=%s newer=%s", rev, err, right, newer)
+	if err != nil || rev != "rev-"+right {
+		t.Fatalf("reloaded pin: %s %v", rev, err)
+	}
+	newer := fake.addFile("root", snapshotObject, []byte("newer"), "2024-01-03T00:00:00.000Z", "2026-01-01T00:00:00.000Z")
+	if _, _, err := rt.store.Stat(ctx, snapshotObject); !errors.Is(err, ErrChoiceNeeded) {
+		t.Fatalf("new file %s did not invalidate choice: %v", newer, err)
 	}
 }
 
@@ -726,8 +730,8 @@ func TestGoogleDriveChoiceWithDirtyLibraryKeepsPinForConflictResolution(t *testi
 		t.Fatal(err)
 	}
 
-	if err := svc.ChooseSnapshot(ctx, lib.ID, right); err != nil {
-		t.Fatalf("dirty choice error %v", err)
+	if err := svc.ChooseSnapshot(ctx, lib.ID, right); !errors.Is(err, ErrChoiceNeeded) {
+		t.Fatalf("dirty choice must request conflict resolution, got %v", err)
 	}
 	if provider.RememberedObjectIDs()[snapshotObject] != right {
 		t.Fatal("conflict choice pin was rolled back")
@@ -771,5 +775,126 @@ func TestGoogleDriveFailedChoiceRestoresSnapshotAlternatives(t *testing.T) {
 	}
 	if len(choices) != 2 {
 		t.Fatalf("snapshot choices after rollback %#v", choices)
+	}
+}
+
+func previewFixture(t *testing.T, title string, future bool) []byte {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), snapshotObject)
+	db, err := cache.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(`INSERT INTO songs (hash,title,artist,imported_at) VALUES ('same','Shared','Artist',1),(?,?,'Artist',2)`, title, title); err != nil {
+		t.Fatal(err)
+	}
+	if future {
+		if _, err := db.Exec(`PRAGMA user_version=99999`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func TestGoogleDrivePreviewAndReselect(t *testing.T) {
+	ctx := context.Background()
+	fake, p := testDriveProvider(t)
+	a := fake.addFile("root", snapshotObject, previewFixture(t, "First", false), "", "")
+	b := fake.addFile("root", snapshotObject, previewFixture(t, "Second", false), "", "")
+	svc := testService(t, t.TempDir())
+	svc.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return p, nil }
+	lib := registerCloud(t, svc, "dupes")
+	choices, err := svc.SnapshotChoices(ctx, lib.ID)
+	if err != nil || len(choices) != 2 {
+		t.Fatalf("choices: %#v %v", choices, err)
+	}
+	for _, c := range choices {
+		if c.Problem != "" || c.Count != 2 || c.Partial || len(c.Unique) != 1 || c.Unique[0] != map[string]string{a: "First — Artist", b: "Second — Artist"}[c.ID] {
+			t.Fatalf("bad comparison: %#v", c)
+		}
+	}
+	fake.mu.Lock()
+	fake.files[a].headRevision = "changed"
+	fake.mu.Unlock()
+	if err := svc.ChooseSnapshot(ctx, lib.ID, a); !errors.Is(err, ErrChoiceNeeded) {
+		t.Fatalf("changed revision accepted: %v", err)
+	}
+	if _, err := svc.SnapshotChoices(ctx, lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.ChooseSnapshot(ctx, lib.ID, a); err != nil {
+		t.Fatal(err)
+	}
+	choices, err = svc.ReselectSnapshotChoices(ctx, lib.ID)
+	if err != nil || len(choices) != 2 {
+		t.Fatalf("reselection: %#v %v", choices, err)
+	}
+	for _, c := range choices {
+		if c.Selected != (c.ID == a) {
+			t.Fatalf("wrong selection: %#v", c)
+		}
+	}
+	if err := svc.ChooseSnapshot(ctx, lib.ID, b); err != nil {
+		t.Fatal(err)
+	}
+	songs, problem := inspectSongs(ctx, liveDBPath(svc.dbRootFor(lib)))
+	if problem != "" || len(songs) != 2 || songs[0].hash != "Second" {
+		t.Fatalf("not adopted: %#v %s", songs, problem)
+	}
+	fake.addFile("root", snapshotObject, previewFixture(t, "Future", true), "", "")
+	if err := svc.ChooseSnapshot(ctx, lib.ID, a); !errors.Is(err, ErrChoiceNeeded) {
+		t.Fatalf("changed set accepted: %v", err)
+	}
+	if _, err := p.Put(ctx, snapshotObject, strings.NewReader("bad"), 3, "rev-"+b); !errors.Is(err, ErrChoiceNeeded) {
+		t.Fatalf("ambiguous write: %v", err)
+	}
+	choices, err = svc.SnapshotChoices(ctx, lib.ID)
+	if err != nil || len(choices) != 3 {
+		t.Fatalf("changed choices: %#v %v", choices, err)
+	}
+	for _, c := range choices {
+		if !c.Partial || len(c.Unique) > 0 || c.ID != a && c.ID != b && c.Problem != "version" {
+			t.Fatalf("misleading partial comparison: %#v", c)
+		}
+	}
+}
+
+func TestGoogleDriveRemovedSelectionRequiresConfirmation(t *testing.T) {
+	ctx := context.Background()
+	fake, p := testDriveProvider(t)
+	a := fake.addFile("root", snapshotObject, previewFixture(t, "A", false), "", "")
+	b := fake.addFile("root", snapshotObject, previewFixture(t, "B", false), "", "")
+	svc := testService(t, t.TempDir())
+	svc.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return p, nil }
+	lib := registerCloud(t, svc, "removed")
+	if err := svc.ChooseSnapshot(ctx, lib.ID, a); err != nil {
+		t.Fatal(err)
+	}
+	fake.mu.Lock()
+	fake.files[a].name = "archived"
+	fake.mu.Unlock()
+	if err := svc.CheckLibrary(ctx, lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	choices, err := svc.SnapshotChoices(ctx, lib.ID)
+	if err != nil || len(choices) != 1 || choices[0].ID != b || !choices[0].Changed || choices[0].Count != 2 {
+		t.Fatalf("remaining: %#v %v", choices, err)
+	}
+	songs, _ := inspectSongs(ctx, liveDBPath(svc.dbRootFor(lib)))
+	if len(songs) != 2 || songs[0].hash != "A" {
+		t.Fatalf("silently replaced: %#v", songs)
+	}
+	if err := svc.ChooseSnapshot(ctx, lib.ID, b); err != nil {
+		t.Fatal(err)
+	}
+	if choices, err = svc.SnapshotChoices(ctx, lib.ID); err != nil || len(choices) != 0 {
+		t.Fatalf("after confirmation: %#v %v", choices, err)
 	}
 }

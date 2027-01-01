@@ -54,6 +54,7 @@ func WithProviderFactory(factory ProviderFactoryFunc) ServiceOption {
 }
 
 type libraryState struct {
+	SnapshotPin    *snapshotPin                          `json:"snapshot_pin,omitempty"`
 	PublishedRev   string                                `json:"published_rev"`
 	ObjectIDs      map[string]string                     `json:"object_ids,omitempty"`
 	OwnedObjectIDs map[string]string                     `json:"owned_object_ids,omitempty"`
@@ -293,6 +294,9 @@ func (s *Service) runtimeFor(ctx context.Context, lib model.RegisteredLibrary) (
 	state := loadState(statePath)
 	if remembered, ok := store.(rememberedObjectIDsStore); ok {
 		remembered.SetRememberedObjectIDs(state.ObjectIDs)
+	}
+	if p, ok := store.(*GoogleDriveProvider); ok {
+		p.restoreSnapshotPin(lib, state.SnapshotPin)
 	}
 	if owned, ok := store.(ownedObjectIDsStore); ok {
 		owned.SetOwnedObjectIDs(state.OwnedObjectIDs)
@@ -646,6 +650,13 @@ func (s *Service) prepareRuntimeForReconcile(ctx context.Context, rt *libraryRun
 		return err
 	}
 	rt.mu.Lock()
+	// An explicit snapshot pin can coexist with a separate local conflict.
+	// Even matching revisions must not publish until the user resolves it.
+	if rt.state.SnapshotPin != nil && rt.state.Dirty && rt.state.ChoiceNeeded {
+		rt.mu.Unlock()
+		s.markRuntimeChoiceNeeded(rt)
+		return errReconcileDeferred
+	}
 	if rev == rt.state.PublishedRev {
 		if rt.state.Dirty {
 			rt.mu.Unlock()

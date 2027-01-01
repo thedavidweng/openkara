@@ -146,7 +146,7 @@ func (s *FileStore) ListDirs(ctx context.Context, objectPath string) ([]Dir, err
 	}
 	out := []Dir{}
 	for _, entry := range entries {
-		if entry.IsDir() && !strings.HasPrefix(entry.Name(), ".") {
+		if entry.IsDir() && !strings.HasPrefix(entry.Name(), ".") && !isIgnoredRemotePath(joinListedPath(objectPath, entry.Name())) {
 			out = append(out, Dir{Name: entry.Name(), Path: strings.Trim(strings.TrimSuffix(objectPath, "/")+"/"+entry.Name(), "/")})
 		}
 	}
@@ -181,11 +181,14 @@ func (s *FileStore) ListFiles(ctx context.Context, objectPath string, pageSize i
 		if !entry.Type().IsRegular() {
 			return nil
 		}
-		info, err := entry.Info()
+		rel, err := filepath.Rel(s.Root, path)
 		if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(s.Root, path)
+		if isIgnoredRemotePath(filepath.ToSlash(rel)) {
+			return nil
+		}
+		info, err := entry.Info()
 		if err != nil {
 			return err
 		}

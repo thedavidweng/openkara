@@ -150,16 +150,27 @@ func ShowsVideo(store *appstate.Store) bool { return currentStageKey(store).mode
 // PlaybackStage is the central performance surface. The YouTube slot is a
 // factory so the host element is created inside the stage when that mode is active.
 func PlaybackStage(store *appstate.Store, youtubeSlot func() ui.Element) ui.Element {
-	return playbackStage(store, youtubeSlot, false)
+	return playbackStage(store, youtubeSlot, false, nil)
 }
 
 // AudiencePlaybackStage is the projection form: no cover ambience and no main-window editing controls.
 // Between songs it shows who sings next and how guests can request a song.
 func AudiencePlaybackStage(store *appstate.Store, youtubeSlot func() ui.Element) ui.Element {
-	return playbackStage(store, youtubeSlot, true)
+	return playbackStage(store, youtubeSlot, true, nil)
 }
 
-func playbackStage(store *appstate.Store, youtubeSlot func() ui.Element, audience bool) ui.Element {
+type mobileLyricsOptions struct {
+	landscape     func() bool
+	followRequest *ui.Signal[int]
+}
+
+// MobilePlaybackStage leaves lyrics controls to the host. Increment followRequest
+// to resume scrolling after manual browsing. Rotation also resumes following.
+func MobilePlaybackStage(store *appstate.Store, landscape func() bool, followRequest *ui.Signal[int]) ui.Element {
+	return playbackStage(store, nil, false, &mobileLyricsOptions{landscape, followRequest})
+}
+
+func playbackStage(store *appstate.Store, youtubeSlot func() ui.Element, audience bool, mobile *mobileLyricsOptions) ui.Element {
 	theme := themeFor(store)
 	background := theme.Surface
 	if audience {
@@ -191,9 +202,9 @@ func playbackStage(store *appstate.Store, youtubeSlot func() ui.Element, audienc
 			default:
 				if audience {
 					// The lyrics wrap and shrink their badge in a small window instead.
-					scaledForAudience(1, func() { lyricsStage(store, theme, true) })
+					scaledForAudience(1, func() { lyricsStage(store, theme, true, nil) })
 				} else {
-					lyricsStage(store, theme, false)
+					lyricsStage(store, theme, false, mobile)
 				}
 			}
 		})
@@ -220,7 +231,7 @@ func fillViewport(el ui.Element) ui.Element {
 	return el.Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Width(style.Fill), style.Height(style.Fill))
 }
 
-func lyricsStage(store *appstate.Store, theme uikit.Theme, audience bool) {
+func lyricsStage(store *appstate.Store, theme uikit.Theme, audience bool, mobile *mobileLyricsOptions) {
 	background := theme.Surface
 	if audience {
 		background = style.Hex("#000000")
@@ -286,7 +297,7 @@ func lyricsStage(store *appstate.Store, theme uikit.Theme, audience bool) {
 			left := min(float32(space), max(0, root.Size().Get().Width-space-840))
 			return style.Padding(0, space, bottom, left)
 		})).Children(func() {
-			lyricsPanel(store, audience).Style(style.Position(style.Relative), style.Width(style.Fill), style.Height(style.Fill), style.ZIndex(10))
+			lyricsPanelWithOptions(store, audience, mobile).Style(style.Position(style.Relative), style.Width(style.Fill), style.Height(style.Fill), style.ZIndex(10))
 		})
 		if audience {
 			audienceFooter(store)

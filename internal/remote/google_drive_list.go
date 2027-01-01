@@ -153,6 +153,9 @@ func (p *GoogleDriveProvider) collectDriveFiles(ctx context.Context, parentID, p
 		}
 		for _, file := range page.Files {
 			relative := joinListedPath(prefix, file.Name)
+			if isIgnoredRemotePath(relative) {
+				continue
+			}
 			if file.MIMEType == "application/vnd.google-apps.folder" {
 				if err := p.collectDriveFiles(ctx, file.ID, relative, pageSize, files); err != nil {
 					return err
@@ -361,7 +364,7 @@ func (p *GoogleDriveProvider) warmDriveTrees(ctx context.Context, folders []stri
 					}
 					continue
 				}
-				if ValidateObjectPath(relative) == nil && isImmutableDrivePath(relative) {
+				if ValidateObjectPath(relative) == nil && !isIgnoredRemotePath(relative) && isImmutableDrivePath(relative) {
 					candidates[relative] = append(candidates[relative], file)
 				}
 			}
