@@ -1720,6 +1720,16 @@ func TestSnapshotChoiceIncomplete(t *testing.T) {
 			if c, ok := tester.AccessByRole(ui.RoleButton, "Use selected library"); !ok || !c.Disabled {
 				t.Fatal("previous selection should not be preselected")
 			}
+			if dest := os.Getenv("OPENKARA_SNAPSHOT_FAIL_PNG"); dest != "" {
+				f, err := os.Create(dest)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer f.Close()
+				if err := png.Encode(f, tester.Image()); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if err := tester.Click("Library B"); err != nil {
 				t.Fatal(err)
 			}
