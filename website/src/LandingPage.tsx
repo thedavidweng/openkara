@@ -246,11 +246,11 @@ function SourceButton({
   );
 }
 
-export function LandingPage() {
+export function LandingPage({ language: initialLanguage }: { language?: SiteLanguage } = {}) {
   // The inline script in index.html chose it from the last visit or the browser.
-  const [language, setLanguage] = useState(
-    () => document.documentElement.lang as SiteLanguage,
-  );
+  // /zh/ pins Chinese; the root page keeps the saved or browser preference.
+  const language: SiteLanguage =
+    initialLanguage ?? (document.documentElement.lang as SiteLanguage);
   const { theme, toggleTheme } = useSiteTheme();
   const copy = COPY[language];
   useDocumentLanguage(language, copy.title);
@@ -259,9 +259,11 @@ export function LandingPage() {
     <>
       <SiteHeader
         language={language}
-        languageSwitch={{
-          onToggle: () => setLanguage(language === "en" ? "zh-CN" : "en"),
-        }}
+        languageSwitch={
+          initialLanguage
+            ? { href: withBase("/") }
+            : { href: withBase("/zh/") }
+        }
         theme={theme}
         onToggleTheme={toggleTheme}
       />
